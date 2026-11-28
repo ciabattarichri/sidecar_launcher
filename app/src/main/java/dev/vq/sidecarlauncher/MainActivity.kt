@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
             val timers by Timers.list.collectAsState()
             val charging by Battery.charging.collectAsState()
             val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            val keepOn = (timers.isNotEmpty() && Timers.running()) || (cfg.standby != "off" && charging && landscape)
+            val keepOn = (timers.isNotEmpty() && Timers.running()) || (cfg.standby != "off" && (charging || cfg.standbyOnBattery) && landscape)
             LaunchedEffect(keepOn) {
                 if (keepOn) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

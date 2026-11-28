@@ -78,8 +78,9 @@ Follows the phone's auto-rotate setting (locked rotation keeps portrait).
   right above the keyboard.
 * The status bar also shows the latest notification's text.
 * The widget tabs can be the same as in portrait or chosen separately (*Widgets and clock*).
-* **Standby** (optional): charging, landscape and untouched for a while → a big clock (dimmed at night)
-  or the photo frame; a tap goes back.
+* **Standby** (optional): landscape and untouched for a while — only while charging, or on battery too
+  — → a big clock (dimmed at night) or the photo frame; a tap goes back. Never during navigation (car)
+  or with a timer running (kitchen).
 
 ### Extra widget tabs (opt-in, *Widgets and clock*)
 

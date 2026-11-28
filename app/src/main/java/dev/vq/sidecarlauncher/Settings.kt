@@ -91,6 +91,8 @@ data class LauncherConfig(
     /** Standby (landscape + charging + untouched): "off", "clock" or "photos". */
     val standby: String = "off",
     val standbyDelaySec: Int = 60,
+    /** Standby also on battery (screen kept on in landscape: drains it); default only while charging. */
+    val standbyOnBattery: Boolean = false,
     // Home Assistant entities hidden from the widget live in hiddenDevices too (entity ids).
     /** phonedash pull server (set by `phonedash pair-launcher`). */
     val pcHost: String = "",
@@ -131,7 +133,7 @@ object Settings {
     private val DEMO_KEYS = setOf(
         "tabs", "palette", "paletteSeed", "background", "cardOpacity", "pillOpacity", "statusBar", "statusNotifs",
         "statusStyle", "statusPill", "showLabels", "clockPages", "iconSize", "themedIcons", "leftHanded", "topClockAlign", "appListWidth", "navBar",
-        "showIcons", "labelSize", "searchBar", "cameraButton", "agendaView", "appLongPress", "setupVersion", "standby", "tabsLandscape", "hiddenCalendars",
+        "showIcons", "labelSize", "searchBar", "cameraButton", "agendaView", "appLongPress", "setupVersion", "standby", "tabsLandscape", "hiddenCalendars", "standbyOnBattery", "standbyDelaySec",
     )
 
     fun demo(overrides: JSONObject) {
@@ -183,7 +185,7 @@ object Settings {
         .put("renamed", JSONObject(c.renamed as Map<*, *>)).put("appLongPress", c.appLongPress)
         .put("searchBar", c.searchBar).put("searchApp", c.searchApp).put("cameraButton", c.cameraButton)
         .put("agendaView", c.agendaView).put("homeProvider", c.homeProvider).put("haUrl", c.haUrl).put("haToken", c.haToken)
-        .put("standby", c.standby).put("standbyDelaySec", c.standbyDelaySec)
+        .put("standby", c.standby).put("standbyDelaySec", c.standbyDelaySec).put("standbyOnBattery", c.standbyOnBattery)
         .put("configVersion", 2).put("navBar", c.navBar).put("statusBar", c.statusBar).put("background", c.background).put("cardOpacity", c.cardOpacity).put("topClockAlign", c.topClockAlign).put("appListWidth", c.appListWidth).put("pillOpacity", c.pillOpacity).put("statusNotifs", c.statusNotifs).put("statusStyle", c.statusStyle).put("statusPill", c.statusPill).put("paletteSeed", c.paletteSeed).put("setupVersion", c.setupVersion).put("pcHost", c.pcHost).put("pcPort", c.pcPort).put("pcToken", c.pcToken)
 
     private fun decode(j: JSONObject): LauncherConfig {
@@ -242,6 +244,7 @@ object Settings {
             haToken = j.optString("haToken", d.haToken),
             standby = j.optString("standby", d.standby),
             standbyDelaySec = j.optInt("standbyDelaySec", d.standbyDelaySec).coerceIn(10, 3600),
+            standbyOnBattery = j.optBoolean("standbyOnBattery", d.standbyOnBattery),
             pcHost = j.optString("pcHost", d.pcHost),
             pcPort = j.optInt("pcPort", d.pcPort),
             pcToken = j.optString("pcToken", d.pcToken),

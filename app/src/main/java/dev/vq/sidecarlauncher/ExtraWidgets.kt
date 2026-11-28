@@ -319,9 +319,13 @@ fun StandbyLayer(now: LocalDateTime, weather: Weather?, agenda: List<CalEvent>, 
     val resumed by AppState.resumed.collectAsState()
     val touch by Standby.lastTouch.collectAsState()
     val active by Standby.active.collectAsState()
-    LaunchedEffect(cfg.standby, cfg.standbyDelaySec, charging, landscape, resumed, touch) {
+    // Never over turn-by-turn navigation (car) or a running timer (kitchen): those screens matter more.
+    val navigating = PhoneListener.navigation.collectAsState().value != null
+    val timers by Timers.list.collectAsState()
+    val timerRunning = timers.isNotEmpty() && Timers.running()
+    LaunchedEffect(cfg.standby, cfg.standbyDelaySec, cfg.standbyOnBattery, charging, landscape, resumed, touch, navigating, timerRunning) {
         Standby.active.value = false
-        if (cfg.standby != "off" && charging && landscape && resumed) {
+        if (cfg.standby != "off" && (charging || cfg.standbyOnBattery) && landscape && resumed && !navigating && !timerRunning) {
             delay(cfg.standbyDelaySec * 1000L)
             Standby.active.value = true
         }
@@ -344,6 +348,7 @@ private fun StandbyClock(now: LocalDateTime, weather: Weather?, agenda: List<Cal
     val main = if (night) p.onSurfaceVariant.copy(alpha = 0.6f) else p.onSurface
     val accent = if (night) p.primary.copy(alpha = 0.5f) else p.primary
     val level by Battery.level.collectAsState()
+    val plugged by Battery.charging.collectAsState()
     Row(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 24.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.text.BasicText(
             now.format(DateTimeFormatter.ofPattern("HH:mm")),
@@ -371,7 +376,7 @@ private fun StandbyClock(now: LocalDateTime, weather: Weather?, agenda: List<Cal
                 }
             }
             if (level >= 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MIcon(Sym.BATTERY_BOLT, 24.dp, accent, filled = true)
+                MIcon(if (plugged) Sym.BATTERY_BOLT else Sym.BATTERY, 24.dp, accent, filled = true)
                 Text("$level%", style = textStyle(18, main, 600))
             }
         }

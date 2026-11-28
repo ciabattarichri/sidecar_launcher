@@ -185,8 +185,16 @@ fun SettingsScreen(onClose: () -> Unit, requestPhotos: () -> Unit, initialPage: 
                     }
                 }
             }
-            item { Hint(tr("Con il telefono in carica e in orizzontale lo schermo resta acceso; di notte (22–7) l'orologio si scurisce. Un tocco torna al launcher.",
-                "While charging in landscape the screen stays on; at night (22–7) the clock dims. A tap goes back to the launcher.")) }
+            item {
+                Dimmed(cfg.standby != "off", tr("Solo con lo standby attivo", "Only with standby on")) {
+                    Choice(tr("Quando", "When"), listOf(tr("Solo in carica", "Only while charging"), tr("Anche a batteria", "On battery too")),
+                        if (cfg.standbyOnBattery) 1 else 0) { i -> Settings.update { it.copy(standbyOnBattery = i == 1) } }
+                }
+            }
+            item { Hint(
+                (if (cfg.standbyOnBattery) tr("A batteria lo schermo resta acceso finché il telefono è in orizzontale: consuma. ", "On battery the screen stays on while the phone is in landscape: it drains it. ") else "") +
+                tr("Non parte durante una navigazione (auto) o con un timer attivo (cucina). Di notte (22–7) l'orologio si scurisce; un tocco torna al launcher.",
+                    "It never starts during navigation (car) or with a timer running (kitchen). At night (22–7) the clock dims; a tap goes back to the launcher.")) }
 
         }
         if (page == "apps") {
