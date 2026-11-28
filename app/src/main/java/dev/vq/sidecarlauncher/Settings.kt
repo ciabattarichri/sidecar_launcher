@@ -21,7 +21,9 @@ data class LauncherConfig(
     /** "dynamic" = Material You from the wallpaper, "dms" = built-in DMS palette. */
     val palette: String = "dynamic",
     /** Top widget tabs, in order; missing = hidden. */
-    val tabs: List<String> = ALL_TABS,
+    val tabs: List<String> = DEFAULT_TABS,
+    /** Widget tabs in landscape; null = same as portrait ([tabs]). */
+    val tabsLandscape: List<String>? = null,
     /** Pages of the rolling clock pager, in order. */
     val clockPages: List<String> = ALL_CLOCK_PAGES,
     val pinned: List<String> = emptyList(),
@@ -86,6 +88,9 @@ data class LauncherConfig(
     val homeProvider: String = "google",
     val haUrl: String = "",
     val haToken: String = "",
+    /** Standby (landscape + charging + untouched): "off", "clock" or "photos". */
+    val standby: String = "off",
+    val standbyDelaySec: Int = 60,
     // Home Assistant entities hidden from the widget live in hiddenDevices too (entity ids).
     /** phonedash pull server (set by `phonedash pair-launcher`). */
     val pcHost: String = "",
@@ -94,10 +99,12 @@ data class LauncherConfig(
     val configVersion: Int = 2,
 ) {
     companion object {
-        val ALL_TABS = listOf("notifications", "agenda", "home", "weather", "photos")
+        /** Every widget tab; "timer" and "nav" (Maps turn-by-turn) are opt-in. */
+        val ALL_TABS = listOf("notifications", "agenda", "home", "weather", "photos", "timer", "nav")
+        val DEFAULT_TABS = listOf("notifications", "agenda", "home", "weather", "photos")
         val ALL_CLOCK_PAGES = listOf("clock", "billable")
-        /** Bump when an update adds a question to the first-run setup ([SetupPrompt]). */
-        const val SETUP_VERSION = 2
+        /** Bump when an update adds something to the first-run tour ([Onboarding]). */
+        const val SETUP_VERSION = 3
     }
 }
 
@@ -110,6 +117,7 @@ object Settings {
         if (::sp.isInitialized) return
         sp = context.applicationContext.getSharedPreferences("launcher", Context.MODE_PRIVATE)
         _state.value = runCatching { decode(JSONObject(sp.getString("config", "{}")!!)) }.getOrDefault(LauncherConfig())
+        recent.value = sp.getString("recent", "")!!.split("\n").filter { it.isNotBlank() }
     }
 
     fun update(f: (LauncherConfig) -> LauncherConfig) {
@@ -123,7 +131,7 @@ object Settings {
     private val DEMO_KEYS = setOf(
         "tabs", "palette", "paletteSeed", "background", "cardOpacity", "pillOpacity", "statusBar", "statusNotifs",
         "statusStyle", "statusPill", "showLabels", "clockPages", "iconSize", "themedIcons", "leftHanded", "topClockAlign", "appListWidth", "navBar",
-        "showIcons", "labelSize", "searchBar", "cameraButton", "agendaView", "appLongPress", "setupVersion",
+        "showIcons", "labelSize", "searchBar", "cameraButton", "agendaView", "appLongPress", "setupVersion", "standby", "tabsLandscape", "hiddenCalendars",
     )
 
     fun demo(overrides: JSONObject) {
@@ -141,6 +149,16 @@ object Settings {
 
     /** Pinning a hidden app (found through search) also un-hides it, or it would never show up. */
     fun togglePin(key: String) = update { c -> if (key in c.pinned) c.copy(pinned = c.pinned - key) else c.copy(pinned = c.pinned + key, hidden = c.hidden - key) }
+    /** Recently launched apps (drawer's first row), kept apart from the config: written on every launch. */
+    val recent = MutableStateFlow<List<String>>(emptyList())
+
+    fun noteLaunch(key: String) {
+        if (!::sp.isInitialized) return
+        val l = (listOf(key) + recent.value.filter { it != key }).take(12)
+        recent.value = l
+        sp.edit().putString("recent", l.joinToString("\n")).apply()
+    }
+
     fun rename(key: String, name: String?) = update { c -> c.copy(renamed = if (name.isNullOrBlank()) c.renamed - key else c.renamed + (key to name.trim())) }
     fun toggleHidden(key: String) = update { c -> c.copy(hidden = if (key in c.hidden) c.hidden - key else c.hidden + key, pinned = c.pinned - key) }
     fun toggleDevice(id: String) = update { c -> c.copy(hiddenDevices = if (id in c.hiddenDevices) c.hiddenDevices - id else c.hiddenDevices + id) }
@@ -155,7 +173,7 @@ object Settings {
     private fun encode(c: LauncherConfig) = JSONObject()
         .put("leftHanded", c.leftHanded).put("playerAnimation", c.playerAnimation).put("photoMotion", c.photoMotion).put("lyrics", c.lyrics)
         .put("language", c.language).put("palette", c.palette)
-        .put("tabs", JSONArray(c.tabs)).put("clockPages", JSONArray(c.clockPages))
+        .put("tabs", JSONArray(c.tabs)).put("tabsLandscape", c.tabsLandscape?.let { JSONArray(it) } ?: JSONObject.NULL).put("clockPages", JSONArray(c.clockPages))
         .put("pinned", JSONArray(c.pinned)).put("hidden", JSONArray(c.hidden.toList()))
         .put("hiddenCalendars", JSONArray(c.hiddenCalendars.toList())).put("hiddenDevices", JSONArray(c.hiddenDevices.toList()))
         .put("city", c.city).put("billableUrl", c.billableUrl).put("billableToken", c.billableToken)
@@ -165,6 +183,7 @@ object Settings {
         .put("renamed", JSONObject(c.renamed as Map<*, *>)).put("appLongPress", c.appLongPress)
         .put("searchBar", c.searchBar).put("searchApp", c.searchApp).put("cameraButton", c.cameraButton)
         .put("agendaView", c.agendaView).put("homeProvider", c.homeProvider).put("haUrl", c.haUrl).put("haToken", c.haToken)
+        .put("standby", c.standby).put("standbyDelaySec", c.standbyDelaySec)
         .put("configVersion", 2).put("navBar", c.navBar).put("statusBar", c.statusBar).put("background", c.background).put("cardOpacity", c.cardOpacity).put("topClockAlign", c.topClockAlign).put("appListWidth", c.appListWidth).put("pillOpacity", c.pillOpacity).put("statusNotifs", c.statusNotifs).put("statusStyle", c.statusStyle).put("statusPill", c.statusPill).put("paletteSeed", c.paletteSeed).put("setupVersion", c.setupVersion).put("pcHost", c.pcHost).put("pcPort", c.pcPort).put("pcToken", c.pcToken)
 
     private fun decode(j: JSONObject): LauncherConfig {
@@ -179,6 +198,7 @@ object Settings {
             configVersion = j.optInt("configVersion", 1),
             palette = j.optString("palette", d.palette),
             tabs = strs("tabs")?.filter { it in LauncherConfig.ALL_TABS } ?: d.tabs,
+            tabsLandscape = strs("tabsLandscape")?.filter { it in LauncherConfig.ALL_TABS },
             // Empty is allowed: no clock/date at all.
             clockPages = strs("clockPages")?.filter { it in LauncherConfig.ALL_CLOCK_PAGES } ?: d.clockPages,
             pinned = strs("pinned") ?: d.pinned,
@@ -220,12 +240,19 @@ object Settings {
             homeProvider = j.optString("homeProvider", d.homeProvider),
             haUrl = j.optString("haUrl", d.haUrl),
             haToken = j.optString("haToken", d.haToken),
+            standby = j.optString("standby", d.standby),
+            standbyDelaySec = j.optInt("standbyDelaySec", d.standbyDelaySec).coerceIn(10, 3600),
             pcHost = j.optString("pcHost", d.pcHost),
             pcPort = j.optInt("pcPort", d.pcPort),
             pcToken = j.optString("pcToken", d.pcToken),
         )
     }
 }
+
+/** Widget tabs for the current orientation. */
+fun LauncherConfig.tabsFor(landscape: Boolean) = if (landscape) tabsLandscape ?: tabs else tabs
+/** Tabs used in either orientation (refresh loops). */
+val LauncherConfig.anyTabs get() = tabs + (tabsLandscape ?: emptyList())
 
 /** Name shown for an app (custom name if renamed). */
 fun LauncherConfig.labelOf(a: AppEntry) = renamed[a.key] ?: a.label

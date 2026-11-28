@@ -197,7 +197,6 @@ object Sym {
     const val SEARCH = '\uef7a'
     const val TUNE = '\ue429'
     const val HIDE = '\ue8f5'
-    const val LENS = '\ue3b5'
     const val CAMERA = '\ue412'
     const val BATTERY = '\uf304'
     const val BATTERY_BOLT = '\uf305'
@@ -205,6 +204,11 @@ object Sym {
     const val DELETE = '\ue92e'
     const val CHEVRON_LEFT = '\ue5cb'
     const val CHEVRON_RIGHT = '\ue5cc'
+    const val NAVIGATION = '\ue55d'
+    const val ADD = '\ue145'
+    const val HISTORY = '\ue8b3'
+    const val PALETTE = '\ue40a'
+    const val DASHBOARD = '\ue871'
 }
 
 @Composable

@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -86,8 +87,8 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
     var weather by remember { mutableStateOf<Weather?>(null) }
     WhileResumed(cfg.city, periodMs = 15 * 60_000L) { WeatherRepo.load(ctx, cfg.city)?.let { weather = it } }
     val home by GoogleHome.ui.collectAsState()
-    WhileResumed(home.signedIn, "home" in cfg.tabs, cfg.homeProvider, periodMs = 30_000L) { if (home.signedIn && "home" in cfg.tabs && cfg.homeProvider == "google") GoogleHome.refresh() }
-    WhileResumed(cfg.haUrl, cfg.haToken, "home" in cfg.tabs, cfg.homeProvider, periodMs = 30_000L) { if ("home" in cfg.tabs && cfg.homeProvider == "ha") HomeAssistant.refresh(cfg.haUrl, cfg.haToken) }
+    WhileResumed(home.signedIn, "home" in cfg.anyTabs, cfg.homeProvider, periodMs = 30_000L) { if (home.signedIn && "home" in cfg.anyTabs && cfg.homeProvider == "google") GoogleHome.refresh() }
+    WhileResumed(cfg.haUrl, cfg.haToken, "home" in cfg.anyTabs, cfg.homeProvider, periodMs = 30_000L) { if ("home" in cfg.anyTabs && cfg.homeProvider == "ha") HomeAssistant.refresh(cfg.haUrl, cfg.haToken) }
     WhileResumed(cfg.billableUrl, cfg.billableToken, periodMs = 5 * 60_000L) { Billable.refresh(cfg.billableUrl, cfg.billableToken) }
 
     // Player visibility: playing, or paused for less than 5 s (2 s tick only while something is paused).
@@ -124,9 +125,31 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
     val pcPhotos by PcLink.photosVersion.collectAsState()
     WhileResumed(cfg.photoSource, cfg.pcHost, cfg.pcToken, pcPhotos == 0, periodMs = 10 * 60_000L) { if (cfg.photosFromPc) PcLink.syncPhotos(ctx) }
 
-    Box(Modifier.fillMaxSize().background(if (cfg.background == "surface") p.surface else Color.Black)) {
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val togglePlayer = { playerShown = !(playerShown || visibleTrack != null) }
+    // Any touch anywhere (watched, never consumed) restarts the standby countdown.
+    Box(Modifier.fillMaxSize().background(if (cfg.background == "surface") p.surface else Color.Black).pointerInput(Unit) {
+        // Only finger-downs count (not every move): no state churn while scrolling.
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                if (e.changes.any { it.pressed && !it.previousPressed }) Standby.touched()
+            }
+        }
+    }) {
     if (cfg.background == "image") WallpaperImage()
-    Column(
+    if (landscape) LandscapeHome(
+        now, agenda, weather,
+        player = {
+            val t = shownTrack ?: lastShown
+            if (emptyMode || t == null) EmptyPlayer(onOpen = { playerShown = false }) else MediaCard(t, nowPlaying, lastTouch, art = 84.dp)
+        },
+        playerVisible = shownTrack != null || showEmpty,
+        togglePlayer = togglePlayer,
+        onTouch = { lastTouch = System.currentTimeMillis() },
+        onSettings = onSettings,
+        onPhotos = { fullscreenPhotos = true },
+    ) else Column(
         Modifier.fillMaxSize().onPinchIn(onSettings).onSwipeDown { Intents.notificationShade(ctx) }.stableBarsPadding(cfg).imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -136,7 +159,6 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
         val topless = cfg.tabs.isEmpty()
         // Clock on top only without widget tabs, and only if the clock page is on (it can be removed altogether).
         val topClock = topless && "clock" in cfg.clockPages
-        val togglePlayer = { playerShown = !(playerShown || visibleTrack != null) }
         // ---- Top half: widgets (+ player when something plays) --------------------------------------
         // While searching apps the widgets smoothly fold away (weight → 0 + fade), so results fill the
         // space above the keyboard without a jump.
@@ -204,24 +226,27 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
                 FrameOverlay(now, weather, track?.takeIf { it.playing }, cfg)
             }
         }
+        StandbyLayer(now, weather, agenda, landscape, track)
     }
 }
 
 // ---- Widgets (top) ---------------------------------------------------------------------------------
 
-private val TAB_INFO = mapOf(
+internal val TAB_INFO = mapOf(
     "notifications" to (Sym.NOTIFICATIONS to "Notifiche|Notifications"),
     "agenda" to (Sym.EVENT to "Agenda|Agenda"),
     "home" to (Sym.HOME to "Casa|Home"),
     "weather" to (Sym.SUNNY to "Meteo|Weather"),
     "photos" to (Sym.PHOTO to "Foto|Photos"),
+    "timer" to (Sym.TIMER to "Timer|Timer"),
+    "nav" to (Sym.NAVIGATION to "Navigazione|Navigation"),
 )
 
 @Composable
-private fun WidgetCard(agenda: List<CalEvent>, weather: Weather?, onSettings: () -> Unit, onPhotos: () -> Unit, modifier: Modifier) {
+internal fun WidgetCard(agenda: List<CalEvent>, weather: Weather?, onSettings: () -> Unit, onPhotos: () -> Unit, modifier: Modifier) {
     val p = LocalPalette.current
     val cfg by Settings.state.collectAsState()
-    val tabs = cfg.tabs
+    val tabs = cfg.tabsFor(androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
     val ctx = LocalContext.current
     if (tabs.isEmpty()) {
         Box(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.surfaceContainer), contentAlignment = Alignment.Center) {
@@ -234,8 +259,13 @@ private fun WidgetCard(agenda: List<CalEvent>, weather: Weather?, onSettings: ()
     }
     val pager = rememberPagerState(initialPage = tabs.indexOf("agenda").coerceAtLeast(0)) { tabs.size }
     val scope = rememberCoroutineScope()
+    // Navigation starts in Maps: jump to the Navigation tab (if it's on).
+    val navigating = PhoneListener.navigation.collectAsState().value != null
+    LaunchedEffect(navigating) { if (navigating) tabs.indexOf("nav").takeIf { it >= 0 }?.let { pager.animateScrollToPage(it) } }
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.surfaceContainer)) {
-        Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Scrolls sideways when the tabs don't fit.
+        Row(Modifier.padding(top = 12.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             tabs.forEachIndexed { i, key ->
                 val (icon, label) = TAB_INFO.getValue(key)
                 val sel = pager.currentPage == i
@@ -247,7 +277,7 @@ private fun WidgetCard(agenda: List<CalEvent>, weather: Weather?, onSettings: ()
                 ) {
                     MIcon(icon, 18.dp, fg, filled = sel)
                     val l = if (key == "agenda" && cfg.agendaView == "month") "Calendario|Calendar" else label
-                    if (sel) Text(l.split("|").let { if (I18n.en) it.last() else it.first() }, style = textStyle(14, fg, 600))
+                    if (sel) Text(l.split("|").let { if (I18n.en) it.last() else it.first() }, style = textStyle(14, fg, 600), maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -267,6 +297,8 @@ private fun WidgetCard(agenda: List<CalEvent>, weather: Weather?, onSettings: ()
                 "home" -> HomePage(m)
                 "weather" -> WeatherTab(weather, Modifier.fillMaxSize().then(longPress).padding(horizontal = 14.dp, vertical = 12.dp))
                 "photos" -> PhotoPage(m)
+                "timer" -> TimerPage(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp))
+                "nav" -> NavPage(Modifier.fillMaxSize().then(longPress).padding(14.dp))
             }
         }
     }
@@ -274,9 +306,9 @@ private fun WidgetCard(agenda: List<CalEvent>, weather: Weather?, onSettings: ()
 
 // ---- Clock pager (bottom, rolling) -----------------------------------------------------------------
 
-private val HOUR_FMT = DateTimeFormatter.ofPattern("HH")
-private val MIN_FMT = DateTimeFormatter.ofPattern("mm")
-private val SHORT_DATE get() = DateTimeFormatter.ofPattern(if (I18n.en) "EEE, MMM d" else "EEE d MMM", I18n.locale)
+internal val HOUR_FMT = DateTimeFormatter.ofPattern("HH")
+internal val MIN_FMT = DateTimeFormatter.ofPattern("mm")
+internal val SHORT_DATE get() = DateTimeFormatter.ofPattern(if (I18n.en) "EEE, MMM d" else "EEE d MMM", I18n.locale)
 
 @Composable
 private fun ClockPager(now: LocalDateTime, onSettings: () -> Unit, modifier: Modifier, withClock: Boolean = true) {
@@ -394,7 +426,7 @@ private fun BillableCard(t: Billable.Totals) {
 
 // ---- App list (bottom) -------------------------------------------------------------------------------
 
-private fun iconDp(c: LauncherConfig) = when (c.iconSize) { "large" -> 46.dp; "xl" -> 56.dp; else -> 36.dp }
+internal fun iconDp(c: LauncherConfig) = when (c.iconSize) { "large" -> 46.dp; "xl" -> 56.dp; else -> 36.dp }
 
 @Composable
 private fun AppList(modifier: Modifier, onSearching: (Boolean) -> Unit) {
@@ -548,11 +580,11 @@ private fun AppRow(app: AppEntry, pinned: Boolean, iconOnly: Boolean = false, di
     }
 }
 
-private fun labelSp(c: LauncherConfig) = when (c.labelSize) { "small" -> 14; "large" -> 18; "xl" -> 21; else -> if (c.iconSize == "normal" || !c.showIcons) 16 else 17 }
+internal fun labelSp(c: LauncherConfig) = when (c.labelSize) { "small" -> 14; "large" -> 18; "xl" -> 21; else -> if (c.iconSize == "normal" || !c.showIcons) 16 else 17 }
 
 /** Long-press menu on an app (when chosen in settings): rename, pin, hide, info, uninstall. */
 @Composable
-private fun AppMenu(app: AppEntry, cfg: LauncherConfig, onDismiss: () -> Unit) {
+internal fun AppMenu(app: AppEntry, cfg: LauncherConfig, onDismiss: () -> Unit) {
     val p = LocalPalette.current
     val removable = remember(app.key) { Apps.removable(app) }
     androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(surfaceContainer = p.surfaceContainerHigh, surface = p.surfaceContainerHigh)) {
@@ -621,7 +653,7 @@ private fun RenameDialog() {
  * Double tap that works over anything (lists, buttons): watched in the Initial pass without consuming,
  * so children still get their taps. Fires on the second release; moves, long presses and multi-touch don't count.
  */
-private fun Modifier.onDoubleTapAnywhere(action: () -> Unit) = pointerInput(Unit) {
+internal fun Modifier.onDoubleTapAnywhere(action: () -> Unit) = pointerInput(Unit) {
     val slop = viewConfiguration.touchSlop
     val timeout = viewConfiguration.doubleTapTimeoutMillis
     val longPress = viewConfiguration.longPressTimeoutMillis
@@ -648,7 +680,7 @@ private fun Modifier.onDoubleTapAnywhere(action: () -> Unit) = pointerInput(Unit
 
 /** Player placeholder when nothing has a media session: open the last music app (or the default one). */
 @Composable
-private fun EmptyPlayer(onOpen: () -> Unit) {
+internal fun EmptyPlayer(onOpen: () -> Unit) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val app = remember { LastMusic.label(ctx) }
@@ -667,7 +699,7 @@ private fun EmptyPlayer(onOpen: () -> Unit) {
 }
 
 /** Two-finger pinch-in anywhere: the hidden way into the launcher settings. Never consumes events. */
-private fun Modifier.onPinchIn(action: () -> Unit) = pointerInput(Unit) {
+internal fun Modifier.onPinchIn(action: () -> Unit) = pointerInput(Unit) {
     awaitEachGesture {
         var start = 0f
         var fired = false
@@ -701,7 +733,7 @@ private fun SearchBar(cfg: LauncherConfig) {
     }
 }
 
-/** Opening the "real" apps behind the widgets, Google search and Lens. */
+/** Opening the "real" apps behind the widgets, search and camera. */
 object Intents {
     private const val GSA = "com.google.android.googlequicksearchbox"
 
@@ -744,13 +776,6 @@ object Intents {
         start(ctx, android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
     }
 
-    fun lens(ctx: android.content.Context) {
-        // Same deep link the Pixel launcher's Lens shortcut uses (package + extra), then the Lens activity, then the Google app.
-        start(ctx, android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("googleapp://lens"))
-            .setPackage(GSA).putExtra("LensHomescreenShortcut", true)) ||
-            start(ctx, android.content.Intent().setClassName(GSA, "com.google.android.apps.lens.MainActivity")) || app(ctx, GSA)
-    }
-
     fun openFor(ctx: android.content.Context, tab: String, cfg: LauncherConfig) {
         when (tab) {
             "agenda" -> app(ctx, "com.google.android.calendar") ||
@@ -762,14 +787,16 @@ object Intents {
                 start(ctx, android.content.Intent(android.content.Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, tr("meteo", "weather")))
             "photos" -> app(ctx, "com.google.android.apps.photos")
             "notifications" -> start(ctx, android.content.Intent("android.settings.NOTIFICATION_HISTORY"))
+            "timer" -> Timers.openClock(ctx)
+            "nav" -> app(ctx, "com.google.android.apps.maps") || app(ctx, "com.waze")
         }
     }
 }
 
-private fun Color.toArgbInt(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
+internal fun Color.toArgbInt(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 
 /** Lays the content out shorter than it measures (cuts [top]/[bottom] of empty line space; drawing isn't clipped). */
-private fun Modifier.cropVertical(top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp) = layout { m, c ->
+internal fun Modifier.cropVertical(top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp) = layout { m, c ->
     val pl = m.measure(c.copy(maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
     val t = top.roundToPx()
     val b = bottom.roundToPx()
@@ -784,24 +811,12 @@ private data class NotifGroup(val pkg: String, val app: String, val icon: androi
  * on the right. Battery from the sticky ACTION_BATTERY_CHANGED broadcast: event-driven, no polling.
  */
 @Composable
-private fun StatusLine(mode: String, mono: Boolean, pill: Boolean, onTap: () -> Unit) {
+internal fun StatusLine(mode: String, mono: Boolean, pill: Boolean, onTap: () -> Unit, wide: Boolean = false) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
-    var level by remember { mutableIntStateOf(-1) }
-    var charging by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) {
-        val r = object : android.content.BroadcastReceiver() {
-            override fun onReceive(c: android.content.Context, i: android.content.Intent) {
-                val l = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
-                val sc = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
-                level = if (l >= 0 && sc > 0) l * 100 / sc else -1
-                charging = i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
-            }
-        }
-        val sticky = ctx.registerReceiver(r, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
-        sticky?.let { r.onReceive(ctx, it) }
-        onDispose { ctx.unregisterReceiver(r) }
-    }
+    // Battery: shared sticky-broadcast state (event-driven, no polling).
+    val level by Battery.level.collectAsState()
+    val charging by Battery.charging.collectAsState()
     val notifs by PhoneListener.notifications.collectAsState()
     // Grouped per app, most recent app first (4 from Telegram + 1 from Gmail → Telegram, Gmail).
     val groups = remember(notifs) { notifs.groupBy { it.pkg }.map { (pkg, l) -> NotifGroup(pkg, l.first().app, l.first().icon, l.size) } }
@@ -817,9 +832,20 @@ private fun StatusLine(mode: String, mono: Boolean, pill: Boolean, onTap: () -> 
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.CenterStart) {
           Box(if (hasNotifs) pillMod else Modifier) {
             val colors = if (mono) StatusColors(NOTIF_FG, NOTIF_FG, NOTIF_FG.copy(alpha = 0.55f)) else StatusColors(p.primary, p.onSurface, p.onSurfaceVariant)
-            when (mode) {
-                "dots" -> NotifDots(groups, colors)
-                "carousel" -> NotifCarousel(groups, colors)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when (mode) {
+                    "dots" -> NotifDots(groups, colors)
+                    "carousel" -> NotifCarousel(groups, colors)
+                }
+                // Landscape: room for the latest notification's text too.
+                if (wide && hasNotifs) notifs.firstOrNull()?.let { n ->
+                    val txt = listOf(n.title, n.text).filter { it.isNotBlank() }.joinToString(": ").replace('\n', ' ')
+                    if (txt.isNotBlank()) {
+                        Spacer(Modifier.width(10.dp))
+                        Text(if (txt.length > 80) txt.take(80).trimEnd() + "…" else txt, style = textStyle(14, colors.dim, 500),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
           }
         }
@@ -895,7 +921,7 @@ private fun NotifIcon(g: NotifGroup, tint: Color) {
  * One-finger swipe down that no child scrolled with (checked in the Final pass, so lists still scroll):
  * opens the notification shade like the Pixel home screen.
  */
-private fun Modifier.onSwipeDown(action: () -> Unit) = pointerInput(Unit) {
+internal fun Modifier.onSwipeDown(action: () -> Unit) = pointerInput(Unit) {
     val trigger = 90.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Final)
@@ -926,7 +952,7 @@ fun Modifier.stableBarsPadding(cfg: LauncherConfig): Modifier = this
 
 /** Clock/weather, now playing and lyrics over the full-screen slideshow (like desk_sidecar's frame). */
 @Composable
-private fun FrameOverlay(now: LocalDateTime, weather: Weather?, track: NowPlaying?, cfg: LauncherConfig) {
+internal fun FrameOverlay(now: LocalDateTime, weather: Weather?, track: NowPlaying?, cfg: LauncherConfig) {
     val p = LocalPalette.current
     val glass = p.surface.copy(alpha = 0.6f)
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(20.dp)) {

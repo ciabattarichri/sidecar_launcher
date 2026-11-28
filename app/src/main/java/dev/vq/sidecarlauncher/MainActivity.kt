@@ -37,6 +37,8 @@ class MainActivity : ComponentActivity() {
         Settings.init(this)
         Apps.init(this)
         GoogleHome.init(this)
+        Battery.init(this)
+        Timers.init(this)
         nowPlaying = NowPlayingSource(this)
         PcLink.importPairing(intent)
         demo(intent)
@@ -55,6 +57,27 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(cfg.language) { if (cfg.language != startLanguage) recreate() }
             LaunchedEffect(cfg.palette, cfg.paletteSeed, cfg.pcHost) { refreshPalette() }
             LaunchedEffect(cfg.navBar, cfg.statusBar) { applyNavBar() }
+            // Screen stays on while a timer runs (kitchen) or while charging in landscape with standby on.
+            val timers by Timers.list.collectAsState()
+            val charging by Battery.charging.collectAsState()
+            val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val keepOn = (timers.isNotEmpty() && Timers.running()) || (cfg.standby != "off" && charging && landscape)
+            LaunchedEffect(keepOn) {
+                if (keepOn) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            // A running timer ends: re-check once it should have rung (drops the keep-on flag).
+            LaunchedEffect(timers) {
+                val next = timers.maxOfOrNull { it.endAt } ?: return@LaunchedEffect
+                kotlinx.coroutines.delay((next - System.currentTimeMillis() + 61_000).coerceAtLeast(0)); Timers.prune()
+            }
+            // Standby at night: screen almost all the way down.
+            val dim by Standby.dim.collectAsState()
+            LaunchedEffect(dim) {
+                window.attributes = window.attributes.apply {
+                    screenBrightness = if (dim) 0.02f else android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
+            }
 
             val pal by palette.collectAsState()
             val alpha by androidx.compose.animation.core.animateFloatAsState(
@@ -75,7 +98,7 @@ class MainActivity : ComponentActivity() {
                             LauncherScreen(nowPlaying, onSettings = { settingsOpen.value = true })
                         }
                         PairingPrompt()
-                        if (!settingsOpen.value) SetupPrompt()
+                        if (!settingsOpen.value) Onboarding()
                         if (settingsOpen.value) {
                             SettingsScreen(
                                 onClose = { settingsOpen.value = false },

@@ -12,8 +12,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
-data class DayForecast(val date: LocalDate, val code: Int, val tMin: Double, val tMax: Double, val rainProb: Int?)
+data class DayForecast(val date: LocalDate, val code: Int, val tMin: Double, val tMax: Double, val rainProb: Int?, val humidity: Int? = null, val windKmh: Double? = null)
 
 data class HourForecast(val hour: Int, val temp: Double, val code: Int, val isDay: Boolean, val rainProb: Int?, val humidity: Int?)
 
@@ -36,13 +37,15 @@ object WeatherRepo {
             val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
                 "&current=temperature_2m,weather_code,is_day" +
                 "&hourly=temperature_2m,weather_code,precipitation_probability,is_day,relative_humidity_2m" +
-                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,relative_humidity_2m_mean,wind_speed_10m_max" +
                 "&timezone=auto&forecast_days=4"
             val json = JSONObject(httpGet(url))
             val current = json.getJSONObject("current")
             val daily = json.getJSONObject("daily")
             val dates = daily.getJSONArray("time")
             val rain = daily.optJSONArray("precipitation_probability_max")
+            val hum = daily.optJSONArray("relative_humidity_2m_mean")
+            val wind = daily.optJSONArray("wind_speed_10m_max")
             val days = (0 until dates.length()).map { i ->
                 DayForecast(
                     date = LocalDate.parse(dates.getString(i)),
@@ -50,6 +53,8 @@ object WeatherRepo {
                     tMin = daily.getJSONArray("temperature_2m_min").getDouble(i),
                     tMax = daily.getJSONArray("temperature_2m_max").getDouble(i),
                     rainProb = rain?.takeUnless { it.isNull(i) }?.getInt(i),
+                    humidity = hum?.takeUnless { it.isNull(i) }?.getDouble(i)?.roundToInt(),
+                    windKmh = wind?.takeUnless { it.isNull(i) }?.getDouble(i),
                 )
             }
             val hourly = json.optJSONObject("hourly")

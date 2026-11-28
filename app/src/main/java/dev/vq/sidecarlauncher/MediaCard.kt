@@ -66,7 +66,7 @@ private const val ANIM_WINDOW_MS = 30_000L
 
 /** Now-playing card modelled on the DMS "Bento" media player. */
 @Composable
-fun MediaCard(t: NowPlaying, source: NowPlayingSource, lastTouch: Long = 0L) {
+fun MediaCard(t: NowPlaying, source: NowPlayingSource, lastTouch: Long = 0L, art: androidx.compose.ui.unit.Dp = 118.dp) {
     // Battery: animate only for ANIM_WINDOW_MS after a track change or a touch, then freeze.
     val mode = Remote.config.collectAsState().value.playerAnimation
     var live by remember { mutableStateOf(true) }
@@ -100,7 +100,7 @@ fun MediaCard(t: NowPlaying, source: NowPlayingSource, lastTouch: Long = 0L) {
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CookieArt(t, 118.dp, animate = live)
+        CookieArt(t, art, animate = live)
         Spacer(Modifier.size(10.dp))
         // Inner deck card: smaller radius nested in the outer card (the "cut-out" look)
         Column(

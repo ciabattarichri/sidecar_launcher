@@ -1,30 +1,42 @@
 # sidecar_launcher
 
-**Sidecar Launcher** — a low-power portrait Android launcher with the look of
+<p align="center"><img src="docs/img/hero.jpg" alt="Sidecar Launcher: landscape home with weather, portrait homes in two palettes"></p>
+
+**Sidecar Launcher** — a light Android launcher with the look of
 [desk_sidecar](https://github.com/ciabattarichri/desk_sidecar) and the PC's
 [DankMaterialShell](https://github.com/AvengeMedia/DankMaterialShell): black AMOLED background,
-rounded pills, Material 3 colours. No app drawer: widgets, clock and the full app list share one
-screen.
+rounded pills, Material 3 colours from your wallpaper or a palette. In portrait widgets, clock and the
+full app list share one screen; turn the phone sideways for a home made for a desk, a car mount or the
+kitchen counter. A short tour on first start shows the gestures.
 
 > **Beta (v0.x).** Built and tested on a Pixel 8 (Android 17), also tried on Pixel 9 and 9a. Other phones work but the layout is
 > tuned for 20:9 screens.
 
-<p align="center">
-  <img src="docs/img/home.jpg" width="300" alt="Home: weather widget, player, clock and app list">
-  &nbsp;
-  <img src="docs/img/slideshow.jpg" width="300" alt="Full-screen slideshow with clock, weather and now playing">
-</p>
-
-Some of the looks you can pick in the settings:
+### Portrait
 
 <p align="center">
-  <img src="docs/img/look-widgets.jpg" width="160" alt="System colours, Google Home widget, clock and app list">
-  <img src="docs/img/look-weather.jpg" width="160" alt="Blue palette, soft dark background, weather widget">
-  <img src="docs/img/look-image.jpg" width="160" alt="No widgets: centred clock on top, background image with translucent cards, notification carousel">
-  <img src="docs/img/look-icons.jpg" width="160" alt="Green palette, icons-only app column, white-on-black notification dots">
-  <img src="docs/img/settings-look.jpg" width="160" alt="Settings: look, with preset and custom palettes">
+  <img src="docs/img/portrait.jpg" width="200" alt="Wallpaper colours: month calendar widget, clock pager, app list">
+  <img src="docs/img/portrait-green.jpg" width="200" alt="Green palette, icons-only app column">
+  <img src="docs/img/portrait-pink.jpg" width="200" alt="Pink palette, soft dark background, no widgets: big clock on top, full-width list">
 </p>
-<p align="center"><sub>System colours · blue palette, soft dark · image background, clock on top · green, icons only · settings</sub></p>
+<p align="center"><sub>Wallpaper colours, month calendar · green palette, icons only · pink, soft dark, no widgets</sub></p>
+
+### Landscape
+
+<p align="center">
+  <img src="docs/img/landscape-weather.jpg" width="49%" alt="Landscape: clock, two-day forecast, hourly weather widget, pinned apps rail">
+  <img src="docs/img/landscape-timer.jpg" width="49%" alt="Landscape, blue palette: kitchen timer with dial and presets">
+  <img src="docs/img/landscape-drawer.jpg" width="49%" alt="Landscape, purple palette: app drawer with recents, A–Z grid and letter index">
+  <img src="docs/img/landscape-standby.jpg" width="49%" alt="Standby while charging: big clock, date, weather, battery">
+</p>
+<p align="center"><sub>Weather · timer (blue) · app drawer (purple) · standby while charging</sub></p>
+
+### Tour and settings
+
+<p align="center">
+  <img src="docs/img/tour.jpg" width="200" alt="First-run tour: gestures">
+  <img src="docs/img/settings.jpg" width="200" alt="Settings home: look, home screen, apps, agenda, home, photos, system">
+</p>
 
 ## Layout
 
@@ -47,6 +59,37 @@ Some of the looks you can pick in the settings:
 
 The app list moves to the left in left-handed mode.
 
+### Landscape
+
+Follows the phone's auto-rotate setting (locked rotation keeps portrait).
+
+```
+┌─ 🔔 Telegram · Marco: arrivo tra 5 min                       ⚡ 82% ─┐
+│ 17:42            │ [🔔][📅][🏠][☀][🖼][⏱][🧭]          │  🔍      │
+│ [Fri 28] [☀ 7°]  │                                      │  ◉ app   │  rail: pinned apps
+│ ┌ Sat ┐┌ Sun ┐   │          widget tabs                 │  ◉ app   │
+│ └─────┘└─────┘   │                                      │  ⋮ all   │  → app drawer
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+* Left: clock, date and weather, the next two days — or the player while music plays.
+* Right: a rail of pinned apps; **⋮** (or a swipe left on the rail) slides in the **app drawer**: recent
+  apps, an A–Z grid and a letter index to jump without typing; 🔍 searches, with the results in one row
+  right above the keyboard.
+* The status bar also shows the latest notification's text.
+* The widget tabs can be the same as in portrait or chosen separately (*Widgets and clock*).
+* **Standby** (optional): charging, landscape and untouched for a while → a big clock (dimmed at night)
+  or the photo frame; a tap goes back.
+
+### Extra widget tabs (opt-in, *Widgets and clock*)
+
+* **Timer** — dial (drag round, tap the centre) and 1/3/5/10/15/30-minute presets, big countdowns. The
+  timers run and ring in the Clock app, so they work with the phone locked; the screen stays on while
+  one runs.
+* **Navigation** — turn-by-turn from the Google Maps / Waze notification: big arrow, distance, street,
+  ETA; the tab opens by itself when navigation starts, a tap goes back to Maps (which also keeps a
+  picture-in-picture window over the home).
+
 ## Gestures
 
 | Where | Gesture | Action |
@@ -65,20 +108,21 @@ The app list moves to the left in left-handed mode.
 
 ## Settings
 
-Grouped in categories: look (side; colours from the system, the PC (when paired) or a palette — 8
-presets or any custom colour, generated with the Material You algorithm so they work on any phone;
-background (black, soft dark or an image, with DMS-style adjustable card and pill transparency);
-custom status bar (battery + notifications as dots or a rolling carousel, theme colours or white on
-black, optional pill) or the system one; gesture bar; app list width, icons and names / icons only (a
-centred column) / names only, icon and name size, themed icons; language system/IT/EN), animations,
-widgets & clock pages (no widget tabs → the clock moves to the top: left, centre or right; the clock
-can also be removed altogether; search pill opening Google or a browser, and camera button, each
-optional), apps (pinned, hidden, renamed; long press = app info or menu; open the only search match, after an adjustable 0–1 s pause),
-calendars (agenda list or month view), Google Home or Home Assistant (URL + long-lived token) /
-weather / Billable Hours (only with a Pebble app installed), photos (gallery, or the PC folder when paired; album, duration, lyrics), system shortcuts
-(notification access, default launcher, black home wallpaper). Options that depend on another choice
-stay visible but greyed out, with a note. First run (and updates that add options) asks how you want
-the status and gesture bars.
+Pinch with two fingers anywhere. Each category says what's inside:
+
+| Category | What's in it |
+|---|---|
+| **Look** | colours (wallpaper, the PC when paired, or a palette: 8 presets or any colour, Material You algorithm) · background (black, soft dark, or an image with DMS-style card/pill transparency) · custom status bar (battery + notifications as dots or carousel) or the system one · gesture bar · animations · language |
+| **Home screen** | widget tabs for portrait and (optionally different) for landscape · clock pages, clock on top when there are no widgets · search pill (Google or a browser) and camera · weather city · landscape standby |
+| **Apps** | list side, icons and/or names, sizes, themed icons, width · long press (info or menu) · auto-open the only search match (0–1 s) · pinned, renamed and hidden apps |
+| **Agenda and calendars** | list or month view · which calendars |
+| **Home** | Google Home or Home Assistant (URL + long-lived token) |
+| **Photos** | gallery or the PC folder (when paired) · album · duration · lyrics on the slideshow |
+| **Hours worked** | the «Billable Hours» Pebble watchapp backup — only shown with a Pebble app installed |
+| **System** | notification access · default launcher · black system wallpaper · the tour again |
+
+Options that depend on another choice stay visible but greyed out, with a note (the list still scrolls
+over them).
 
 ## With the PC (optional)
 

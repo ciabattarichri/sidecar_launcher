@@ -71,7 +71,7 @@ object Apps {
         }
     }
 
-    fun launch(e: AppEntry) = runCatching { la.startMainActivity(e.component, e.user, null, null) }
+    fun launch(e: AppEntry) = runCatching { la.startMainActivity(e.component, e.user, null, null); Settings.noteLaunch(e.key) }
     fun info(e: AppEntry) = runCatching { la.startAppDetailsActivity(e.component, e.user, null, null) }
 
     /** System apps (preinstalled, not updatable-away) can't be uninstalled, only disabled from app info. */
