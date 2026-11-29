@@ -15,6 +15,8 @@ import java.net.URL
  */
 object HomeAssistant {
     val ui = MutableStateFlow(HomeUi(false))
+    /** Last check, in words, for the settings row. */
+    val status = MutableStateFlow<String?>(null)
     private val TOGGLE = setOf("light", "switch", "fan", "input_boolean")
 
     private fun base(url: String) = url.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
@@ -34,13 +36,23 @@ object HomeAssistant {
     }
 
     suspend fun refresh(url: String, token: String) = withContext(Dispatchers.IO) {
-        if (url.isBlank() || token.isBlank()) { ui.value = HomeUi(false); return@withContext }
+        if (url.isBlank() || token.isBlank()) { ui.value = HomeUi(false); status.value = tr("Mancano indirizzo o token", "Address or token missing"); return@withContext }
+        status.value = tr("Verifica in corso…", "Checking…")
         try {
             val arr = JSONArray(call(url, token, "/api/states"))
             val out = (0 until arr.length()).mapNotNull { i -> parse(arr.getJSONObject(i)) }.sortedBy { it.name.lowercase() }
             ui.value = HomeUi(true, out)
+            status.value = tr("Connesso · ${out.size} dispositivi", "Connected · ${out.size} devices")
         } catch (e: Exception) {
-            ui.value = ui.value.copy(signedIn = true, error = e.message ?: e.javaClass.simpleName)
+            // Name the usual causes in plain words.
+            val msg = when (e) {
+                is java.net.UnknownHostException -> tr("indirizzo non trovato", "address not found")
+                is java.net.ConnectException, is java.net.SocketTimeoutException -> tr("Home Assistant non risponde a quell'indirizzo", "Home Assistant doesn't answer at that address")
+                is javax.net.ssl.SSLException -> tr("problema col certificato https", "https certificate problem")
+                else -> e.message ?: e.javaClass.simpleName
+            }
+            ui.value = ui.value.copy(signedIn = true, error = msg)
+            status.value = tr("Errore: $msg", "Error: $msg")
         }
     }
 

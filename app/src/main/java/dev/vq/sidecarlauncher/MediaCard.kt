@@ -11,6 +11,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -124,13 +132,14 @@ fun MediaCard(t: NowPlaying, source: NowPlayingSource, lastTouch: Long = 0L, art
                 trackColor = p.onSurface.copy(alpha = 0.14f),
                 modifier = Modifier.fillMaxWidth().height(14.dp),
             )
+            // Times never wrap; a long app name ("YouTube Morphe") shortens instead (narrow landscape player).
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(fmt(position), style = textStyle(11, p.onSurfaceVariant, 500))
-                Spacer(Modifier.weight(1f))
-                Text(t.appName, style = textStyle(11, p.onSurfaceVariant, 600), maxLines = 1,
-                    modifier = Modifier.clip(CircleShape).background(p.surfaceContainerHighest).padding(horizontal = 8.dp, vertical = 1.dp))
-                Spacer(Modifier.weight(1f))
-                Text(fmt(t.durationMs), style = textStyle(11, p.onSurfaceVariant, 500))
+                Text(fmt(position), style = textStyle(11, p.onSurfaceVariant, 500), maxLines = 1, softWrap = false)
+                Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                    Text(t.appName, style = textStyle(11, p.onSurfaceVariant, 600), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clip(CircleShape).background(p.surfaceContainerHighest).padding(horizontal = 8.dp, vertical = 1.dp))
+                }
+                Text(fmt(t.durationMs), style = textStyle(11, p.onSurfaceVariant, 500), maxLines = 1, softWrap = false)
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -177,8 +186,6 @@ private fun CookieArt(t: NowPlaying, size: Dp, animate: Boolean) {
     }
 }
 
-private class FloatHolder(var value: Float = 0f)
-private fun mutableFloatHolder() = FloatHolder()
 
 /** A segment of a connected button group: full radius on the outer ends, small inside; morphs when pressed. */
 @Composable
@@ -284,5 +291,71 @@ private fun WavyProgress(
             drawLine(trackColor, Offset(trackStart, mid), Offset(trackEnd, mid), stroke, StrokeCap.Round)
         }
         drawCircle(color, stroke / 2, Offset(trackEnd, mid))
+    }
+}
+
+/**
+ * The player as shown on the home: [MediaCard] plus, with several media sessions, dots and a sideways swipe
+ * to switch (like the Android shade); a long press anywhere opens the app behind the shown session.
+ */
+@Composable
+fun PlayerCard(t: NowPlaying, source: NowPlayingSource, lastTouch: Long = 0L, art: androidx.compose.ui.unit.Dp = 118.dp) {
+    val p = LocalPalette.current
+    val all by source.sessions.collectAsState()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val pages = if (all.size > 1) all else listOf(t)
+    // A real pager: the card follows the finger and settles on a session, like the widget tabs.
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = pages.indexOfFirst { it.key == t.key }.coerceAtLeast(0)) { pages.size }
+    // The source picked another session (something started playing): go there.
+    LaunchedEffect(t.key, pages.size) {
+        val i = pages.indexOfFirst { it.key == t.key }
+        if (i >= 0 && i != pager.currentPage && !pager.isScrollInProgress) pager.animateScrollToPage(i)
+    }
+    // The user settled on another page: make it the shown session.
+    LaunchedEffect(pager.settledPage) { pages.getOrNull(pager.settledPage)?.let { if (it.key != t.key) source.selectKey(it.key) } }
+    Box(
+        Modifier.fillMaxWidth().onLongPressAnywhere {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            source.openApp()
+        },
+    ) {
+        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxWidth(), pageSpacing = 10.dp, userScrollEnabled = pages.size > 1,
+            key = { pages.getOrNull(it)?.key ?: it }) { i ->
+            // The shown session keeps its live data (position, state); the others show their snapshot.
+            val s = pages[i]
+            MediaCard(if (s.key == t.key) t else s, source, lastTouch, art)
+        }
+        if (pages.size > 1) Row(Modifier.align(Alignment.TopCenter).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            pages.indices.forEach { i ->
+                val on = i == pager.currentPage
+                Box(Modifier.size(if (on) 7.dp else 5.dp).clip(CircleShape).background(if (on) p.primary else p.outlineVariant))
+            }
+        }
+    }
+}
+
+/** Long press watched over the whole card (buttons included); once it fires the touch is swallowed. */
+private fun Modifier.onLongPressAnywhere(action: () -> Unit) = pointerInput(Unit) {
+    val slop = viewConfiguration.touchSlop
+    val timeout = viewConfiguration.longPressTimeoutMillis
+    val pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
+        val ended = withTimeoutOrNull(timeout) {
+            while (true) {
+                val e = awaitPointerEvent(pass)
+                val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                if (!c.pressed || (c.position - down.position).getDistance() > slop || e.changes.count { it.pressed } > 1) break
+            }
+            true
+        }
+        if (ended == null) {
+            action()
+            while (true) {
+                val e = awaitPointerEvent(pass)
+                e.changes.forEach { it.consume() }
+                if (e.changes.none { it.pressed }) break
+            }
+        }
     }
 }

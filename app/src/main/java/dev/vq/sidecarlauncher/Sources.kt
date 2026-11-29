@@ -192,13 +192,15 @@ fun NotificationsPage(modifier: Modifier) {
     }
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(items, key = { it.key }) { n ->
+            val ctx = LocalContext.current
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surfaceContainerHigh)
-                    .clickable { runCatching { n.intent?.send() }; if (n.clearable) PhoneListener.dismiss(n.key) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    // Tap opens it; only the X removes it.
+                    .clickable { PhoneListener.open(ctx, n) }
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).padding(top = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(p.primary))
                         Spacer(Modifier.width(8.dp))

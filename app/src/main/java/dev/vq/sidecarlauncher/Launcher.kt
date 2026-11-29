@@ -88,6 +88,8 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
     WhileResumed(cfg.city, periodMs = 15 * 60_000L) { WeatherRepo.load(ctx, cfg.city)?.let { weather = it } }
     val home by GoogleHome.ui.collectAsState()
     WhileResumed(home.signedIn, "home" in cfg.anyTabs, cfg.homeProvider, periodMs = 30_000L) { if (home.signedIn && "home" in cfg.anyTabs && cfg.homeProvider == "google") GoogleHome.refresh() }
+    val alexa by Alexa.ui.collectAsState()
+    WhileResumed(alexa.signedIn, "home" in cfg.anyTabs, cfg.homeProvider, periodMs = 30_000L) { if (alexa.signedIn && "home" in cfg.anyTabs && cfg.homeProvider == "alexa") Alexa.refresh() }
     WhileResumed(cfg.haUrl, cfg.haToken, "home" in cfg.anyTabs, cfg.homeProvider, periodMs = 30_000L) { if ("home" in cfg.anyTabs && cfg.homeProvider == "ha") HomeAssistant.refresh(cfg.haUrl, cfg.haToken) }
     WhileResumed(cfg.billableUrl, cfg.billableToken, periodMs = 5 * 60_000L) { Billable.refresh(cfg.billableUrl, cfg.billableToken) }
 
@@ -105,7 +107,10 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
     var lastTouch by remember { mutableLongStateOf(0L) }
     // Double tap on the widgets shows/hides the player even when nothing is playing (last session).
     var playerShown by remember { mutableStateOf(false) }
-    val shownTrack = visibleTrack ?: track?.takeIf { playerShown }
+    // Double tap can also hide a playing player; it comes back when the track or the app changes.
+    var hiddenByUser by remember { mutableStateOf(false) }
+    LaunchedEffect(track?.key, track?.title) { hiddenByUser = false }
+    val shownTrack = if (hiddenByUser) null else visibleTrack ?: track?.takeIf { playerShown }
     var lastShown by remember { mutableStateOf<NowPlaying?>(null) }
     if (shownTrack != null) lastShown = shownTrack
     // Shown by double tap: once music plays the normal rules take over; with nothing playing it
@@ -126,7 +131,15 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
     WhileResumed(cfg.photoSource, cfg.pcHost, cfg.pcToken, pcPhotos == 0, periodMs = 10 * 60_000L) { if (cfg.photosFromPc) PcLink.syncPhotos(ctx) }
 
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val togglePlayer = { playerShown = !(playerShown || visibleTrack != null) }
+    val drawerSearching by DrawerUi.searching.collectAsState()
+    val toggleNow = {
+        if (shownTrack != null || (showEmpty && !hiddenByUser)) { hiddenByUser = visibleTrack != null; playerShown = false }
+        else { hiddenByUser = false; playerShown = true }
+    }
+    // The double-tap detectors are set up once: they must call the *current* toggle, not the one from
+    // the first frame (which only knew "player closed" and so could only open it).
+    val latestToggle = rememberUpdatedState(toggleNow)
+    val togglePlayer: () -> Unit = remember { { latestToggle.value() } }
     // Any touch anywhere (watched, never consumed) restarts the standby countdown.
     Box(Modifier.fillMaxSize().background(if (cfg.background == "surface") p.surface else Color.Black).pointerInput(Unit) {
         // Only finger-downs count (not every move): no state churn while scrolling.
@@ -142,7 +155,7 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
         now, agenda, weather,
         player = {
             val t = shownTrack ?: lastShown
-            if (emptyMode || t == null) EmptyPlayer(onOpen = { playerShown = false }) else MediaCard(t, nowPlaying, lastTouch, art = 84.dp)
+            if (emptyMode || t == null) EmptyPlayer(onOpen = { playerShown = false }) else PlayerCard(t, nowPlaying, lastTouch, art = 84.dp)
         },
         playerVisible = shownTrack != null || showEmpty,
         togglePlayer = togglePlayer,
@@ -154,16 +167,19 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // With the system status bar hidden, keep just the battery (top-right), no clock / notification icons.
-        if (cfg.statusBar == "hidden") StatusLine(cfg.statusNotifs, cfg.statusStyle == "mono", cfg.statusPill, onTap = { Intents.notificationShade(ctx) })
+        if (cfg.statusBar == "hidden") StatusLine(cfg.statusNotifs, cfg.statusStyle == "mono", cfg.statusPill, onTap = { Intents.notificationShade(ctx) },
+            clock = now.takeIf { cfg.clockPlace == "status" })
         // No widget tabs: the clock moves to the top, horizontal like desk_sidecar.
         val topless = cfg.tabs.isEmpty()
-        // Clock on top only without widget tabs, and only if the clock page is on (it can be removed altogether).
-        val topClock = topless && "clock" in cfg.clockPages
+        // Layout editor: the clock beside the list ("column"), above the big widget ("top"), in the status
+        // bar or nowhere. With no big widget a column clock goes to the top, big (as it always did).
+        val topClock = cfg.clockPlace == "top" || (topless && cfg.clockPlace == "column")
+        val columnClock = cfg.clockPlace == "column" && !topless
         // ---- Top half: widgets (+ player when something plays) --------------------------------------
         // While searching apps the widgets smoothly fold away (weight → 0 + fade), so results fill the
         // space above the keyboard without a jump.
         val topWeight by androidx.compose.animation.core.animateFloatAsState(
-            if (searching) 0.0001f else 1f,
+            if (searching || drawerSearching) 0.0001f else 1f,
             androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
             label = "widgets",
         )
@@ -174,7 +190,7 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
                 exit = fadeOut(androidx.compose.animation.core.tween(300)) + shrinkVertically(androidx.compose.animation.core.tween(350)),
             ) {
                 val t = shownTrack ?: lastShown
-                if (emptyMode || t == null) EmptyPlayer(onOpen = { playerShown = false }) else MediaCard(t, nowPlaying, lastTouch)
+                if (emptyMode || t == null) EmptyPlayer(onOpen = { playerShown = false }) else PlayerCard(t, nowPlaying, lastTouch)
             }
         // The top half stays the top half (the app list keeps the bottom one, for one-hand use).
         if (!topless || topClock) { if (topWeight > 0.001f) Column(
@@ -188,6 +204,8 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
                 }
                 Player()
             } else {
+            // Clock on top of the big widget: a compact row, the widget gets a little shorter.
+            if (topClock) Box(Modifier.onDoubleTapAnywhere(togglePlayer)) { TopClock(now, weather, cfg.topClockAlign, compact = true) }
             WidgetCard(
                 agenda, weather, onSettings,
                 onPhotos = { fullscreenPhotos = true },
@@ -202,21 +220,40 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
         // ---- Bottom half: clock pager + app list -------------------------------------------------------
         // With the clock on top the side column keeps only the other pages (billable); none → full-width list.
         val snap by Billable.snapshot.collectAsState()
-        val side = cfg.clockPages.any { (it == "clock" && !topless) || (it == "billable" && snap != null) }
+        val side = columnClock || ("billable" in cfg.clockPages && snap != null)
+        val searchUnderList = cfg.searchPlace == "list" && (cfg.searchBar || cfg.cameraButton)
         val fullList = !side && cfg.appListWidth == "full" && cfg.showLabels
-        if (fullList) Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            AppList(Modifier.weight(1f).fillMaxWidth()) { searching = it }
+        // The portrait drawer opens over this whole area, except the search/camera row at the bottom.
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        if (fullList) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AppArea(Modifier.weight(1f).fillMaxWidth()) { searching = it }
             SearchBar(cfg)
-        } else Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            @Composable
+            fun ListSide(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppArea(Modifier.weight(1f).fillMaxWidth()) { searching = it }
+                if (searchUnderList) SearchBar(cfg)
+            }
             if (cfg.leftHanded) {
-                AppList(Modifier.weight(0.56f).fillMaxHeight()) { searching = it }
-                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight(), withClock = !topless)
+                ListSide(Modifier.weight(0.56f).fillMaxHeight())
+                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight(), withClock = columnClock, showSearch = !searchUnderList)
             } else {
-                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight(), withClock = !topless)
-                AppList(Modifier.weight(0.56f).fillMaxHeight()) { searching = it }
+                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight(), withClock = columnClock, showSearch = !searchUnderList)
+                ListSide(Modifier.weight(0.56f).fillMaxHeight())
             }
         }
+            // While typing it also covers the bottom row, so the results sit right on the keyboard.
+            val keepBottom = when {
+                drawerSearching -> 0.dp
+                searchUnderList && cfg.appListMode == "pinned" -> 108.dp // search row + the All apps button
+                cfg.searchBar || cfg.cameraButton || cfg.appListMode == "pinned" -> 54.dp
+                else -> 0.dp
+            }
+            PortraitDrawer(Modifier.fillMaxSize().padding(bottom = keepBottom), fromStart = cfg.leftHanded)
+        }
     }
+        AppDrawerLayer()
+        AppWidgetPicker()
         RenameDialog()
         // Long press on the photo widget: full-screen slideshow (tap to close), like desk_sidecar's frame.
         if (fullscreenPhotos) {
@@ -240,6 +277,7 @@ internal val TAB_INFO = mapOf(
     "photos" to (Sym.PHOTO to "Foto|Photos"),
     "timer" to (Sym.TIMER to "Timer|Timer"),
     "nav" to (Sym.NAVIGATION to "Navigazione|Navigation"),
+    "widgets" to (Sym.WIDGETS to "Widget Android|App widgets"),
 )
 
 @Composable
@@ -299,6 +337,7 @@ internal fun WidgetCard(agenda: List<CalEvent>, weather: Weather?, onSettings: (
                 "photos" -> PhotoPage(m)
                 "timer" -> TimerPage(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp))
                 "nav" -> NavPage(Modifier.fillMaxSize().then(longPress).padding(14.dp))
+                "widgets" -> AppWidgetsPage(Modifier.fillMaxSize().padding(10.dp))
             }
         }
     }
@@ -311,12 +350,14 @@ internal val MIN_FMT = DateTimeFormatter.ofPattern("mm")
 internal val SHORT_DATE get() = DateTimeFormatter.ofPattern(if (I18n.en) "EEE, MMM d" else "EEE d MMM", I18n.locale)
 
 @Composable
-private fun ClockPager(now: LocalDateTime, onSettings: () -> Unit, modifier: Modifier, withClock: Boolean = true) {
+private fun ClockPager(now: LocalDateTime, onSettings: () -> Unit, modifier: Modifier, withClock: Boolean = true, showSearch: Boolean = true) {
     val p = LocalPalette.current
     val cfg by Settings.state.collectAsState()
     val snap by Billable.snapshot.collectAsState()
-    val pages = cfg.clockPages.filter { (it != "billable" || snap != null) && (withClock || it != "clock") }
-    if (pages.isEmpty()) { Column(modifier, verticalArrangement = Arrangement.Bottom) { SearchBar(cfg) }; return }
+    // The clock page follows the layout editor (clockPlace), the hours page its own switch.
+    val pages = cfg.clockPages.filter { (it == "billable" && snap != null) || (it == "clock" && withClock) }
+        .let { if (withClock && "clock" !in it) listOf("clock") + it else it }
+    if (pages.isEmpty()) { Column(modifier, verticalArrangement = Arrangement.Bottom) { if (showSearch) SearchBar(cfg) }; return }
     val count = if (pages.size > 1) 10_000 else 1
     val pager = rememberPagerState(initialPage = if (count > 1) 5_000 - 5_000 % pages.size else 0) { count }
     Column(modifier) {
@@ -334,7 +375,7 @@ private fun ClockPager(now: LocalDateTime, onSettings: () -> Unit, modifier: Mod
                 }
             }
         }
-        if (cfg.searchBar || cfg.cameraButton) {
+        if (showSearch && (cfg.searchBar || cfg.cameraButton)) {
             Spacer(Modifier.height(10.dp))
             SearchBar(cfg)
         }
@@ -361,25 +402,27 @@ private fun ClockPage(now: LocalDateTime, onSettings: () -> Unit) {
 
 /** Beside the app list: the clock pager, or (clock on top, nothing to page) just Google search + camera at the bottom. */
 @Composable
-private fun SideColumn(pages: Boolean, now: LocalDateTime, onSettings: () -> Unit, modifier: Modifier, withClock: Boolean) {
-    if (pages) ClockPager(now, onSettings, modifier, withClock)
-    else Column(modifier, verticalArrangement = Arrangement.Bottom) { SearchBar(Settings.state.collectAsState().value) }
+private fun SideColumn(pages: Boolean, now: LocalDateTime, onSettings: () -> Unit, modifier: Modifier, withClock: Boolean, showSearch: Boolean = true) {
+    if (pages) ClockPager(now, onSettings, modifier, withClock, showSearch)
+    else Column(modifier, verticalArrangement = Arrangement.Bottom) { if (showSearch) SearchBar(Settings.state.collectAsState().value) }
 }
 
 /** Horizontal clock + date/weather pills at the top, used when every widget tab is turned off. */
 @Composable
-private fun TopClock(now: LocalDateTime, weather: Weather?, align: String) {
+/** [compact]: above the big widget (smaller, tighter), otherwise the big one used when there are no widgets. */
+private fun TopClock(now: LocalDateTime, weather: Weather?, align: String, compact: Boolean = false) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
+    val size = if (compact) 72 else 108
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 8.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = if (compact) 2.dp else 8.dp)
             .pointerInput(Unit) { detectTapGestures(onLongPress = { Intents.clock(ctx) }) },
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
         horizontalAlignment = when (align) { "center" -> Alignment.CenterHorizontally; "end" -> Alignment.End; else -> Alignment.Start },
     ) {
-        Row(Modifier.cropVertical(24.dp, 22.dp)) {
-            Text(now.format(HOUR_FMT) + ":", style = textStyle(108, p.onSurface, 800).copy(fontFamily = ClockFont), maxLines = 1, softWrap = false)
-            Text(now.format(MIN_FMT), style = textStyle(108, p.primary, 800).copy(fontFamily = ClockFont), maxLines = 1, softWrap = false)
+        Row(Modifier.cropVertical(if (compact) 16.dp else 24.dp, if (compact) 14.dp else 22.dp)) {
+            Text(now.format(HOUR_FMT) + ":", style = textStyle(size, p.onSurface, 800).copy(fontFamily = ClockFont), maxLines = 1, softWrap = false)
+            Text(now.format(MIN_FMT), style = textStyle(size, p.primary, 800).copy(fontFamily = ClockFont), maxLines = 1, softWrap = false)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Pill {
@@ -426,6 +469,62 @@ private fun BillableCard(t: Billable.Totals) {
 
 // ---- App list (bottom) -------------------------------------------------------------------------------
 
+/** An app's icon at [size] (themed if chosen), loaded off the main thread and cached; null until ready. */
+@Composable
+internal fun rememberAppIcon(app: AppEntry, size: androidx.compose.ui.unit.Dp, enabled: Boolean = true): android.graphics.Bitmap? {
+    val p = LocalPalette.current
+    val cfg by Settings.state.collectAsState()
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    val fg = p.primary.toArgbInt()
+    val bg = p.primaryContainer.toArgbInt()
+    val icon by produceState<android.graphics.Bitmap?>(null, app.key, px, cfg.themedIcons, fg, bg, enabled) {
+        if (enabled) value = Apps.icon(app, px, cfg.themedIcons, fg, bg)
+    }
+    return icon
+}
+
+/** Portrait app area: the full list, or the pinned apps + a button for the drawer (user's choice). */
+@Composable
+private fun AppArea(modifier: Modifier, onSearching: (Boolean) -> Unit) {
+    val cfg by Settings.state.collectAsState()
+    if (cfg.appListMode == "pinned") PinnedPanel(modifier) else AppList(modifier, onSearching)
+}
+
+/** Pinned apps always visible (2 per row with icons only), search and "All apps" open the drawer. */
+@Composable
+private fun PinnedPanel(modifier: Modifier) {
+    val p = LocalPalette.current
+    val cfg by Settings.state.collectAsState()
+    val all by Apps.list.collectAsState()
+    val byKey = remember(all) { all.associateBy { it.key } }
+    val pinned = cfg.pinned.mapNotNull { byKey[it] }.filter { it.key !in cfg.hidden }
+    Column(modifier.clip(RoundedCornerShape(28.dp)).background(p.surfaceContainerLow)) {
+        Pill(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp).clickable { DrawerUi.open(true) }, background = p.surfaceContainerHigh) {
+            MIcon(Sym.SEARCH, 18.dp, p.primary)
+            Text(tr("Cerca app", "Search apps"), style = textStyle(14, p.onSurfaceVariant, 500), maxLines = 1)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (pinned.isEmpty()) Text(tr("Nessuna app fissata. Apri «Tutte le app», tieni premuta un'app → Fissa in cima.",
+                "No pinned apps. Open «All apps», long press an app → Pin to top."),
+                style = textStyle(14, p.onSurfaceVariant, 400), modifier = Modifier.padding(16.dp))
+            else if (!cfg.showLabels) androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                androidx.compose.foundation.lazy.grid.GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
+            ) { items(pinned.size, key = { pinned[it].key }) { i -> AppTile(pinned[i], iconDp(cfg) + 6.dp, false, 11) } }
+            else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp)) {
+                items(pinned, key = { it.key }) { AppRow(it, pinned = true) }
+            }
+        }
+        // Opens and closes the drawer; it stays visible under it (the drawer stops 54 dp above the bottom).
+        val open by DrawerUi.visible.collectAsState()
+        Box(Modifier.fillMaxWidth().height(54.dp).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
+            Pill(Modifier.fillMaxSize().clickable { if (open) DrawerUi.close() else DrawerUi.open(false) }, background = p.surfaceContainerHigh) {
+                MIcon(if (open) Sym.CLOSE else Sym.APPS, 18.dp, p.primary)
+                Text(if (open) tr("Chiudi", "Close") else tr("Tutte le app", "All apps"), style = textStyle(14, p.onSurfaceVariant, 500), maxLines = 1)
+            }
+        }
+    }
+}
+
 internal fun iconDp(c: LauncherConfig) = when (c.iconSize) { "large" -> 46.dp; "xl" -> 56.dp; else -> 36.dp }
 
 @Composable
@@ -446,7 +545,7 @@ private fun AppList(modifier: Modifier, onSearching: (Boolean) -> Unit) {
     val searching = query != null
     LaunchedEffect(searching) { onSearching(searching) }
     // While searching: every app matching, hidden ones included (shown dimmed).
-    val matches = if (searching) all.filter { q.isEmpty() || cfg.labelOf(it).contains(q, ignoreCase = true) || it.label.contains(q, ignoreCase = true) } else emptyList()
+    val matches = remember(all, q, searching, cfg.renamed) { if (searching) searchApps(all, q, cfg) else emptyList() }
     // Optional: one app left → open it (after the chosen pause, so it doesn't fire mid-word).
     val single = matches.singleOrNull()?.takeIf { cfg.autoOpenSingle && q.isNotEmpty() }
     LaunchedEffect(single?.key, q) {
@@ -524,12 +623,9 @@ private fun AppRow(app: AppEntry, pinned: Boolean, iconOnly: Boolean = false, di
     val cfg by Settings.state.collectAsState()
     val density = LocalDensity.current
     val iconSize = iconDp(cfg)
-    val px = with(density) { iconSize.roundToPx() }
     val threshold = with(density) { 72.dp.toPx() }
-    val fg = p.primary.toArgbInt()
-    val bg = p.primaryContainer.toArgbInt()
     val withIcon = cfg.showIcons || iconOnly
-    val icon by produceState<android.graphics.Bitmap?>(null, app.key, px, cfg.themedIcons, fg, bg, withIcon) { if (withIcon) value = Apps.icon(app, px, cfg.themedIcons, fg, bg) }
+    val icon = rememberAppIcon(app, iconSize, withIcon)
     var menu by remember { mutableStateOf(false) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val offset = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -599,7 +695,7 @@ internal fun AppMenu(app: AppEntry, cfg: LauncherConfig, onDismiss: () -> Unit) 
         Text(cfg.labelOf(app), style = textStyle(13, p.onSurfaceVariant, 600), maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 220.dp))
         entry(Sym.EDIT, tr("Rinomina", "Rename")) { AppMenuState.renaming.value = app }
-        entry(Sym.PIN, if (app.key in cfg.pinned) tr("Togli dai preferiti", "Unpin") else tr("Fissa in cima", "Pin to top")) { Settings.togglePin(app.key) }
+        entry(Sym.PIN, if (app.key in cfg.pinned) tr("Sblocca dalla cima", "Unpin") else tr("Fissa in cima", "Pin to top")) { Settings.togglePin(app.key) }
         entry(Sym.HIDE, if (app.key in cfg.hidden) tr("Mostra", "Unhide") else tr("Nascondi", "Hide")) { Settings.toggleHidden(app.key) }
         entry(Sym.INFO, tr("Info app", "App info")) { Apps.info(app) }
         entry(Sym.DELETE, tr("Disinstalla", "Uninstall"), enabled = removable) { Apps.uninstall(app) }
@@ -780,7 +876,7 @@ object Intents {
         when (tab) {
             "agenda" -> app(ctx, "com.google.android.calendar") ||
                 start(ctx, android.content.Intent(android.content.Intent.ACTION_VIEW, android.provider.CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()))
-            "home" -> if (cfg.homeProvider == "ha") app(ctx, "io.homeassistant.companion.android") || app(ctx, "io.homeassistant.companion.android.minimal") ||
+            "home" -> if (cfg.homeProvider == "alexa") app(ctx, "com.amazon.dee.app") else if (cfg.homeProvider == "ha") app(ctx, "io.homeassistant.companion.android") || app(ctx, "io.homeassistant.companion.android.minimal") ||
                     (cfg.haUrl.isNotBlank() && start(ctx, android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(cfg.haUrl))))
                 else app(ctx, "com.google.android.apps.chromecast.app")
             "weather" -> app(ctx, "com.google.android.apps.weather") ||
@@ -811,7 +907,7 @@ private data class NotifGroup(val pkg: String, val app: String, val icon: androi
  * on the right. Battery from the sticky ACTION_BATTERY_CHANGED broadcast: event-driven, no polling.
  */
 @Composable
-internal fun StatusLine(mode: String, mono: Boolean, pill: Boolean, onTap: () -> Unit, wide: Boolean = false) {
+internal fun StatusLine(mode: String, mono: Boolean, pill: Boolean, onTap: () -> Unit, wide: Boolean = false, clock: LocalDateTime? = null) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     // Battery: shared sticky-broadcast state (event-driven, no polling).
@@ -829,6 +925,11 @@ internal fun StatusLine(mode: String, mono: Boolean, pill: Boolean, onTap: () ->
         val pillMod = if (!pill) Modifier else Modifier.clip(CircleShape)
             .background(if (mono) Color.Black.copy(alpha = 0.55f) else p.surfaceContainer).padding(horizontal = 10.dp, vertical = 3.dp)
         val hasNotifs = mode != "off" && groups.isNotEmpty()
+        // Clock moved here by the layout editor: left of the notifications.
+        clock?.let { c ->
+            Box(pillMod) { Text(c.format(DateTimeFormatter.ofPattern("HH:mm")), style = textStyle(15, if (mono) NOTIF_FG else p.onSurface, 700)) }
+            Spacer(Modifier.width(10.dp))
+        }
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.CenterStart) {
           Box(if (hasNotifs) pillMod else Modifier) {
             val colors = if (mono) StatusColors(NOTIF_FG, NOTIF_FG, NOTIF_FG.copy(alpha = 0.55f)) else StatusColors(p.primary, p.onSurface, p.onSurfaceVariant)

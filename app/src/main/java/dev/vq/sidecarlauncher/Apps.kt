@@ -16,6 +16,24 @@ import java.util.Locale
 
 data class AppEntry(val key: String, val label: String, val component: ComponentName, val user: UserHandle)
 
+/**
+ * Search, shared by the list and the drawer: custom or original name contains [q]; most likely first
+ * (name starts with it, then a word starts with it, then anywhere), alphabetical within each group.
+ */
+fun searchApps(apps: List<AppEntry>, q: String, cfg: LauncherConfig): List<AppEntry> {
+    val col = Collator.getInstance().apply { strength = Collator.PRIMARY }
+    fun rank(e: AppEntry): Int {
+        val names = listOf(cfg.labelOf(e), e.label)
+        return when {
+            names.any { it.startsWith(q, ignoreCase = true) } -> 0
+            names.any { n -> n.split(' ', '-', '.').any { w -> w.startsWith(q, ignoreCase = true) } } -> 1
+            else -> 2
+        }
+    }
+    return apps.filter { q.isEmpty() || cfg.labelOf(it).contains(q, ignoreCase = true) || it.label.contains(q, ignoreCase = true) }
+        .sortedWith(compareBy<AppEntry> { if (q.isEmpty()) 0 else rank(it) }.thenComparator { a, b -> col.compare(cfg.labelOf(a), cfg.labelOf(b)) })
+}
+
 /** Launchable apps of every profile (incl. work), kept fresh via LauncherApps callbacks. */
 object Apps {
     val list = MutableStateFlow<List<AppEntry>>(emptyList())

@@ -37,8 +37,10 @@ class MainActivity : ComponentActivity() {
         Settings.init(this)
         Apps.init(this)
         GoogleHome.init(this)
+        Alexa.init(this)
         Battery.init(this)
         Timers.init(this)
+        AppWidgets.init(this)
         nowPlaying = NowPlayingSource(this)
         PcLink.importPairing(intent)
         demo(intent)
@@ -163,6 +165,23 @@ class MainActivity : ComponentActivity() {
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
         onTop.value = isTopResumedActivity
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppWidgets.start()
+    }
+
+    override fun onStop() {
+        AppWidgets.stop()
+        super.onStop()
+    }
+
+    @Deprecated("AppWidgetHost's configure screen still answers here")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == AppWidgets.REQ_CONFIGURE) AppWidgets.onConfigured(resultCode == RESULT_OK)
     }
 
     override fun onResume() {

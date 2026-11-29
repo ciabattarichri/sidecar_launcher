@@ -18,6 +18,8 @@ data class PhoneNotification(
     val timeMs: Long,
     val intent: PendingIntent?,
     val clearable: Boolean,
+    /** The app wants it gone once opened (like a tap in the shade). */
+    val autoCancel: Boolean = false,
 )
 
 /** Turn-by-turn navigation in progress (Google Maps / Waze ongoing notification). */
@@ -98,6 +100,7 @@ class PhoneListener : NotificationListenerService() {
                     timeMs = s.postTime,
                     intent = s.notification.contentIntent,
                     clearable = s.isClearable,
+                    autoCancel = s.notification.flags and Notification.FLAG_AUTO_CANCEL != 0,
                 )
             }
     }
@@ -109,5 +112,29 @@ class PhoneListener : NotificationListenerService() {
         @Volatile var instance: PhoneListener? = null
 
         fun dismiss(key: String) = runCatching { instance?.cancelNotification(key) }
+
+        /**
+         * Fires another app's PendingIntent from the launcher. Android 14+ only lets it start an activity
+         * when the sender (us, on screen) explicitly allows it. Returns false if it couldn't be sent.
+         */
+        fun send(ctx: android.content.Context, pi: PendingIntent?): Boolean {
+            pi ?: return false
+            val opts = if (android.os.Build.VERSION.SDK_INT >= 34) android.app.ActivityOptions.makeBasic().apply {
+                @Suppress("DEPRECATION")
+                setPendingIntentBackgroundActivityStartMode(
+                    if (android.os.Build.VERSION.SDK_INT >= 36) android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                    else android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+            }.toBundle() else null
+            return runCatching { pi.send(ctx, 0, null, null, null, null, opts); true }.getOrDefault(false)
+        }
+
+        /** Tap on a notification: its action, or at least its app; gone only if the app asked for it. */
+        fun open(ctx: android.content.Context, n: PhoneNotification) {
+            val ok = send(ctx, n.intent) || runCatching {
+                ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(n.pkg)!!.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); false
+            }.getOrDefault(false)
+            if (ok && n.autoCancel && n.clearable) dismiss(n.key)
+        }
     }
 }

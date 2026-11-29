@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-private const val PAGES = 6
+/** Tour pages; an update starts with "What's new" (see [CHANGES]). */
+private val TOUR = listOf("welcome", "gestures", "widgets", "layout", "look", "landscape", "permissions", "ready")
+
 /** Sketches shrink in landscape, where the card is low. */
 private val LocalSketch = compositionLocalOf { 1f }
 
@@ -35,7 +37,15 @@ fun Onboarding() {
     val p = LocalPalette.current
     val cfg by Settings.state.collectAsState()
     if (cfg.setupVersion >= LauncherConfig.SETUP_VERSION) return
-    val pager = rememberPagerState { PAGES }
+    // Seen before (an update): "What's new" first, with everything since the version last seen.
+    val seen = remember { cfg.setupVersion }
+    // Every release after the last one whose tour this user saw (none on a first install).
+    val news = remember {
+        if (seen <= 0) emptyList()
+        else CHANGELOG.drop(CHANGELOG.indexOfLast { (it.tour ?: 0) in 1..seen } + 1).flatMap { it.items }
+    }
+    val pages = remember { (if (news.isNotEmpty()) listOf("new") else emptyList()) + TOUR }
+    val pager = rememberPagerState { pages.size }
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val scope = rememberCoroutineScope()
     fun done() = Settings.update { it.copy(setupVersion = LauncherConfig.SETUP_VERSION) }
@@ -55,12 +65,15 @@ fun Onboarding() {
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    when (page) {
-                        0 -> WelcomePage()
-                        1 -> GesturesPage()
-                        2 -> WidgetsPage(cfg)
-                        3 -> LookPage(cfg)
-                        4 -> LandscapePage(cfg)
+                    when (pages[page]) {
+                        "new" -> WhatsNewPage(news)
+                        "welcome" -> WelcomePage()
+                        "gestures" -> GesturesPage()
+                        "widgets" -> WidgetsPage(cfg)
+                        "layout" -> LayoutPage(cfg)
+                        "look" -> LookPage(cfg)
+                        "landscape" -> LandscapePage(cfg)
+                        "permissions" -> PermissionsPage()
                         else -> ReadyPage()
                     }
                 }
@@ -68,11 +81,11 @@ fun Onboarding() {
             }
             // Bottom bar: skip · dots · next / start
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                val last = pager.currentPage == PAGES - 1
+                val last = pager.currentPage == pages.size - 1
                 Text(if (last) "" else tr("Salta", "Skip"), style = textStyle(15, p.onSurfaceVariant, 600),
                     modifier = Modifier.clip(CircleShape).clickable(enabled = !last) { done() }.padding(horizontal = 12.dp, vertical = 8.dp))
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                    repeat(PAGES) { i ->
+                    repeat(pages.size) { i ->
                         val on = i == pager.currentPage
                         Box(Modifier.size(width = if (on) 18.dp else 7.dp, height = 7.dp).clip(CircleShape).background(if (on) p.primary else p.outlineVariant))
                     }
@@ -90,6 +103,20 @@ private fun Title(text: String, sub: String? = null) {
     val p = LocalPalette.current
     Text(text, style = textStyle(26, p.onSurface, 800))
     sub?.let { Text(it, style = textStyle(15, p.onSurfaceVariant, 400)) }
+}
+
+@Composable
+private fun WhatsNewPage(news: List<Pair<String, String>>) {
+    val p = LocalPalette.current
+    Title(tr("Novità", "What's new"), tr("Cosa è cambiato dall'ultima volta. Poi un ripasso veloce della guida (puoi saltarlo).",
+        "What changed since last time. Then a quick run through the tour (you can skip it)."))
+    news.forEach { (it_, en) ->
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.surfaceContainerHigh).padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(p.primary))
+            Text(tr(it_, en), style = textStyle(15, p.onSurface, 500), modifier = Modifier.weight(1f))
+        }
+    }
 }
 
 @Composable
@@ -154,6 +181,15 @@ private fun WidgetsPage(cfg: LauncherConfig) {
         }
     }
     if (cfg.tabs.isEmpty()) Hint(tr("Senza widget l'orologio va in alto, grande.", "With no widgets the clock moves to the top, big."))
+    Choice(tr("Le app, in verticale", "Apps, in portrait"), listOf(tr("Lista completa", "Full list"), tr("Fissate + tutte le app", "Pinned + all apps")),
+        if (cfg.appListMode == "pinned") 1 else 0) { i -> Settings.update { it.copy(appListMode = if (i == 1) "pinned" else "list") } }
+}
+
+@Composable
+private fun LayoutPage(cfg: LauncherConfig) {
+    Title(tr("Disposizione", "Layout"), tr("Tieni premuto un pezzo e trascinalo dove lo vuoi; in «Nascosti» per toglierlo. Si cambia quando vuoi in Impostazioni → Disposizione.",
+        "Long press a piece and drag it where you want it; into «Hidden» to remove it. Change it any time in Settings → Layout."))
+    LayoutEditor(cfg, landscape = false)
 }
 
 @Composable
@@ -171,8 +207,8 @@ private fun LookPage(cfg: LauncherConfig) {
 @Composable
 private fun LandscapePage(cfg: LauncherConfig) {
     val p = LocalPalette.current
-    Title(tr("Giralo in orizzontale", "Turn it sideways"), tr("Con la rotazione automatica attiva il launcher cambia disposizione: widget al centro, app preferite sulla destra, tutte le app con un gesto.",
-        "With auto-rotate on the layout changes: widgets in the middle, favourite apps on the right, all apps one gesture away."))
+    Title(tr("Giralo in orizzontale", "Turn it sideways"), tr("Con la rotazione automatica attiva il launcher cambia disposizione: widget al centro, app fissate sulla destra, tutte le app con un gesto.",
+        "With auto-rotate on the layout changes: widgets in the middle, pinned apps on the right, all apps one gesture away."))
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PhoneSketch(true, cfg.tabsFor(true), 96.dp) }
     GestureRow(Sym.CALENDAR, tr("Scrivania e comodino", "Desk and bedside"), tr("In carica e senza tocchi: orologio grande o foto (Standby).", "Charging and untouched: big clock or photos (Standby)."))
     GestureRow(Sym.NAVIGATION, tr("In auto", "In the car"), tr("Il widget Navigazione mostra le indicazioni di Maps in grande.", "The Navigation widget shows Maps directions, big."))
@@ -192,6 +228,41 @@ private fun LandscapePage(cfg: LauncherConfig) {
     }
     Text(tr("Per vederlo subito: attiva la rotazione automatica dalle impostazioni rapide.", "To try it now: turn on auto-rotate in quick settings."),
         style = textStyle(13, p.onSurfaceVariant, 400))
+}
+
+/** Notification access, explained; never forced: skipping just says what won't work. */
+@Composable
+private fun PermissionsPage() {
+    val p = LocalPalette.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val resumed by AppState.resumed.collectAsState()
+    // Re-checked whenever you come back from the system settings.
+    val granted = remember(resumed) { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName) }
+    Title(tr("Notifiche e musica", "Notifications and music"), tr("Per il player, le notifiche e le indicazioni di Maps il launcher deve poter leggere le notifiche. Restano sul telefono, non vanno da nessuna parte.",
+        "For the player, notifications and Maps directions the launcher needs to read notifications. They stay on the phone and go nowhere."))
+    if (granted) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.primaryContainer).padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("✓", style = textStyle(20, p.onPrimaryContainer, 800))
+        Text(tr("Accesso già attivo, tutto a posto.", "Access is on, all good."), style = textStyle(15, p.onPrimaryContainer, 600))
+    } else {
+        GestureRow(Sym.SETTINGS, tr("1 · Sblocca l'impostazione", "1 · Unlock the setting"),
+            tr("Se l'hai installato da un file APK, Android la blocca: nelle info dell'app tocca ⋮ in alto a destra → «Consenti impostazioni con restrizioni».",
+                "Installed from an APK file? Android locks it: in the app info tap ⋮ top right → «Allow restricted settings»."))
+        Pill(Modifier.clickable {
+            runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }, background = p.surfaceContainerHigh) { Text(tr("Apri le info dell'app", "Open app info"), style = textStyle(15, p.onSurface, 600)) }
+        GestureRow(Sym.NOTIFICATIONS, tr("2 · Attiva l'accesso", "2 · Turn access on"), tr("Accesso alle notifiche → Sidecar Launcher → attiva.", "Notification access → Sidecar Launcher → on."))
+        Pill(Modifier.clickable {
+            val cn = android.content.ComponentName(ctx, PhoneListener::class.java).flattenToString()
+            runCatching {
+                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, cn).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        }, background = p.primary) { Text(tr("Apri accesso notifiche", "Open notification access"), style = textStyle(15, p.onPrimary, 600)) }
+        Text(tr("Puoi anche saltarlo: il launcher funziona lo stesso, ma senza player musicale, senza notifiche (barra di stato e widget) e senza indicazioni di Maps. Lo attivi quando vuoi da Impostazioni → Sistema.",
+            "You can skip it: the launcher still works, but without the music player, notifications (status bar and widget) or Maps directions. Turn it on any time from Settings → System."),
+            style = textStyle(13, p.onSurfaceVariant, 400))
+    }
 }
 
 @Composable

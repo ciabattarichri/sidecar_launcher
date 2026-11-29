@@ -68,9 +68,6 @@ fun LandscapeHome(
 ) {
     val cfg by Settings.state.collectAsState()
     val ctx = LocalContext.current
-    var drawer by remember { mutableStateOf(false) }
-    var drawerSearch by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = drawer) { drawer = false }
     Column(
         Modifier.fillMaxSize().onPinchIn(onSettings).onSwipeDown { Intents.notificationShade(ctx) }.stableBarsPadding(cfg)
             // The camera hole sits on the left or right side in landscape.
@@ -78,11 +75,14 @@ fun LandscapeHome(
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (cfg.statusBar == "hidden") StatusLine(cfg.statusNotifs, cfg.statusStyle == "mono", cfg.statusPill, onTap = { Intents.notificationShade(ctx) }, wide = true)
+        if (cfg.statusBar == "hidden") StatusLine(cfg.statusNotifs, cfg.statusStyle == "mono", cfg.statusPill, onTap = { Intents.notificationShade(ctx) }, wide = true,
+            clock = now.takeIf { cfg.landClock == "status" })
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // Left: clock, date + weather, then the next days or the player. Double tap = player.
-            Column(Modifier.weight(0.36f).fillMaxHeight().onDoubleTapAnywhere(togglePlayer), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LandscapeClock(now, weather)
+            // The layout editor can swap the sides (rail on the left) and move/hide the big clock.
+            @Composable
+            fun LeftColumn() = Column(Modifier.weight(0.36f).fillMaxHeight().onDoubleTapAnywhere(togglePlayer), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LandscapeClock(now, weather, showTime = cfg.landClock == "column")
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
                     Crossfade(playerVisible, label = "left-bottom") { on ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
@@ -91,20 +91,22 @@ fun LandscapeHome(
                     }
                 }
             }
-            WidgetCard(agenda, weather, onSettings, onPhotos,
+            @Composable
+            fun Center() = WidgetCard(agenda, weather, onSettings, onPhotos,
                 Modifier.weight(0.64f).fillMaxHeight().pointerInput(Unit) { detectTapGestures(onPress = { onTouch() }) })
-            AppRail(Modifier.width(80.dp).fillMaxHeight()) { search -> drawerSearch = search; drawer = true }
+            @Composable
+            fun Rail() = AppRail(Modifier.width(80.dp).fillMaxHeight()) { search -> DrawerUi.open(search) }
+            if (cfg.landMirror) { Rail(); Center(); LeftColumn() } else { LeftColumn(); Center(); Rail() }
         }
     }
-    AppDrawer(drawer, drawerSearch) { drawer = false }
 }
 
 @Composable
-private fun LandscapeClock(now: LocalDateTime, weather: Weather?) {
+private fun LandscapeClock(now: LocalDateTime, weather: Weather?, showTime: Boolean = true) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     Column(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures(onLongPress = { Intents.clock(ctx) }) }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.cropVertical(18.dp, 16.dp)) {
+        if (showTime) Row(Modifier.cropVertical(18.dp, 16.dp)) {
             Text(now.format(HOUR_FMT) + ":", style = textStyle(84, p.onSurface, 800).copy(fontFamily = ClockFont), maxLines = 1, softWrap = false)
             Text(now.format(MIN_FMT), style = textStyle(84, p.primary, 800).copy(fontFamily = ClockFont), maxLines = 1, softWrap = false)
         }
@@ -213,13 +215,10 @@ private fun RailButton(sym: Char, onClick: () -> Unit) {
 /** Icon + name; tap opens, long press = app menu (rename, pin, hide, info, uninstall). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppTile(app: AppEntry, icon: Dp, label: Boolean, labelSp: Int, onLaunched: () -> Unit = {}) {
+internal fun AppTile(app: AppEntry, icon: Dp, label: Boolean, labelSp: Int, onLaunched: () -> Unit = {}) {
     val p = LocalPalette.current
     val cfg by Settings.state.collectAsState()
-    val px = with(LocalDensity.current) { icon.roundToPx() }
-    val fg = p.primary.toArgbInt()
-    val bg = p.primaryContainer.toArgbInt()
-    val bmp by produceState<android.graphics.Bitmap?>(null, app.key, px, cfg.themedIcons, fg, bg) { value = Apps.icon(app, px, cfg.themedIcons, fg, bg) }
+    val bmp = rememberAppIcon(app, icon)
     var menu by remember { mutableStateOf(false) }
     Box {
         Column(
@@ -243,6 +242,46 @@ private fun initial(label: String): Char {
     return if (c in 'A'..'Z') c else '#'
 }
 
+/** Drawer open/closed, shared by landscape (rail) and portrait ("Pinned + all apps"). */
+object DrawerUi {
+    val visible = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** Typing in the drawer (portrait folds the widgets away to make room above the keyboard). */
+    val searching = kotlinx.coroutines.flow.MutableStateFlow(false)
+    var startSearch = false
+    fun open(search: Boolean) { startSearch = search; visible.value = true }
+    fun close() { visible.value = false; searching.value = false }
+}
+
+/** Landscape: drawn at the root of the home, sliding in over the widgets. */
+@Composable
+fun AppDrawerLayer() {
+    if (androidx.compose.ui.platform.LocalConfiguration.current.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE) return
+    val visible by DrawerUi.visible.collectAsState()
+    androidx.activity.compose.BackHandler(enabled = visible) { DrawerUi.close() }
+    AppDrawer(visible, DrawerUi.startSearch) { DrawerUi.close() }
+}
+
+/**
+ * Portrait: grows out of the app list across the bottom half (towards the left, or the right when
+ * left-handed), so it's usable with one hand. Same look as the app list; no web/camera buttons (they're
+ * already at the bottom).
+ */
+@Composable
+fun PortraitDrawer(modifier: Modifier, fromStart: Boolean) {
+    val visible by DrawerUi.visible.collectAsState()
+    androidx.activity.compose.BackHandler(enabled = visible) { DrawerUi.close() }
+    AnimatedVisibility(
+        visible, modifier,
+        // Slow-ish, decelerating: it should glide out of the list, not snap.
+        enter = androidx.compose.animation.expandHorizontally(androidx.compose.animation.core.tween(460, easing = androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)),
+            expandFrom = if (fromStart) Alignment.Start else Alignment.End) + fadeIn(androidx.compose.animation.core.tween(260)),
+        exit = androidx.compose.animation.shrinkHorizontally(androidx.compose.animation.core.tween(360, easing = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)),
+            shrinkTowards = if (fromStart) Alignment.Start else Alignment.End) + fadeOut(androidx.compose.animation.core.tween(300)),
+    ) {
+        DrawerPanel(portrait = true, startSearch = DrawerUi.startSearch, onClose = { DrawerUi.close() }, Modifier.fillMaxSize())
+    }
+}
+
 @Composable
 private fun AppDrawer(visible: Boolean, startSearch: Boolean, onClose: () -> Unit) {
     AnimatedVisibility(
@@ -250,33 +289,41 @@ private fun AppDrawer(visible: Boolean, startSearch: Boolean, onClose: () -> Uni
         enter = slideInHorizontally(androidx.compose.animation.core.tween(260)) { it / 2 } + fadeIn(androidx.compose.animation.core.tween(200)),
         exit = slideOutHorizontally(androidx.compose.animation.core.tween(220)) { it / 2 } + fadeOut(androidx.compose.animation.core.tween(180)),
     ) {
-        val p = LocalPalette.current
         val cfg by Settings.state.collectAsState()
-        var query by remember { mutableStateOf(if (startSearch) "" else null) }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).pointerInput(Unit) { detectTapGestures { onClose() } }) {
-            Column(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.84f).stableBarsPadding(cfg).imePadding()
-                    .padding(if (query == null) 8.dp else 4.dp).clip(RoundedCornerShape(28.dp)).background(p.surfaceContainer)
-                    .clickable(remember { MutableInteractionSource() }, indication = null) {}
-                    // Swipe right closes it again.
-                    .pointerInput(Unit) {
-                        var dx = 0f
-                        detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (dx > 60.dp.toPx()) onClose() }) { _, d -> dx += d }
-                    }
-                    // Searching: the keyboard leaves ~100 dp, so everything gets tight.
-                    .padding(if (query == null) 12.dp else 6.dp),
-                verticalArrangement = Arrangement.spacedBy(if (query == null) 10.dp else 6.dp),
-            ) {
-                DrawerHeader(query, { query = it }, onClose)
-                val q = query
-                if (q == null) DrawerBrowse(Modifier.weight(1f), onClose) else DrawerResults(q, onClose)
-            }
+            DrawerPanel(portrait = false, startSearch = startSearch, onClose = onClose,
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.84f).stableBarsPadding(cfg).imePadding().padding(8.dp))
         }
     }
 }
 
+/** The drawer itself: header (search), recents, A–Z grid + letter index, or search results. */
 @Composable
-private fun DrawerHeader(query: String?, onQuery: (String?) -> Unit, onClose: () -> Unit) {
+private fun DrawerPanel(portrait: Boolean, startSearch: Boolean, onClose: () -> Unit, modifier: Modifier) {
+    val p = LocalPalette.current
+    var query by remember { mutableStateOf(if (startSearch) "" else null) }
+    LaunchedEffect(query != null) { DrawerUi.searching.value = query != null }
+    Column(
+        modifier.clip(RoundedCornerShape(28.dp)).background(if (portrait) p.surfaceContainerLow else p.surfaceContainer)
+            .clickable(remember { MutableInteractionSource() }, indication = null) {}
+            // Swipe towards the edge it came from closes it.
+            .pointerInput(Unit) {
+                var dx = 0f
+                detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (dx > 60.dp.toPx()) onClose() }) { _, d -> dx += d }
+            }
+            // Landscape searching: the keyboard leaves ~100 dp, so everything gets tight.
+            .padding(if (portrait) 8.dp else if (query == null) 12.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (query == null) 10.dp else 6.dp),
+    ) {
+        DrawerHeader(query, { query = it }, onClose, extras = !portrait, portrait = portrait)
+        val q = query
+        if (q == null) DrawerBrowse(Modifier.weight(1f), onClose)
+        else DrawerResults(q, onClose, if (portrait) Modifier.weight(1f) else null)
+    }
+}
+
+@Composable
+private fun DrawerHeader(query: String?, onQuery: (String?) -> Unit, onClose: () -> Unit, extras: Boolean = true, portrait: Boolean = false) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val cfg by Settings.state.collectAsState()
@@ -284,7 +331,7 @@ private fun DrawerHeader(query: String?, onQuery: (String?) -> Unit, onClose: ()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Pill(Modifier.weight(1f).then(if (query == null) Modifier.clickable { onQuery("") } else Modifier), background = p.surfaceContainerHigh) {
             MIcon(Sym.SEARCH, 18.dp, p.primary)
-            if (query == null) Text(tr("Cerca app", "Search apps"), style = textStyle(15, p.onSurfaceVariant, 500), maxLines = 1)
+            if (query == null) Text(tr("Cerca app", "Search apps"), style = textStyle(if (portrait) 14 else 15, p.onSurfaceVariant, 500), maxLines = 1)
             else {
                 androidx.compose.foundation.text.BasicTextField(
                     value = query, onValueChange = { onQuery(it) }, singleLine = true,
@@ -299,9 +346,10 @@ private fun DrawerHeader(query: String?, onQuery: (String?) -> Unit, onClose: ()
                 }
             }
         }
-        if (cfg.searchBar) HeaderButton(Sym.SEARCH, "Web") { Intents.search(ctx, cfg.searchApp) }
-        if (cfg.cameraButton) HeaderButton(Sym.CAMERA, null) { Intents.camera(ctx) }
-        HeaderButton(Sym.CLOSE, null, onClose)
+        if (extras && cfg.searchBar) HeaderButton(Sym.SEARCH, "Web") { Intents.search(ctx, cfg.searchApp) }
+        if (extras && cfg.cameraButton) HeaderButton(Sym.CAMERA, null) { Intents.camera(ctx) }
+        // Portrait closes with the "All apps / Close" button under it.
+        if (!portrait) HeaderButton(Sym.CLOSE, null, onClose)
     }
 }
 
@@ -391,17 +439,14 @@ private fun LetterIndex(letters: List<Char>, modifier: Modifier, onLetter: (Char
 }
 
 /** Search results as one row of big icons right under the field, so they stay above the keyboard. */
+/** [grid] (portrait): results fill the space as a grid growing up from the keyboard, best match nearest to it. */
 @Composable
-private fun DrawerResults(query: String, onClose: () -> Unit) {
+private fun DrawerResults(query: String, onClose: () -> Unit, grid: Modifier? = null) {
     val p = LocalPalette.current
     val cfg by Settings.state.collectAsState()
     val raw by Apps.list.collectAsState()
     val q = query.trim()
-    val matches = remember(raw, q, cfg.renamed) {
-        val col = java.text.Collator.getInstance().apply { strength = java.text.Collator.PRIMARY }
-        raw.filter { q.isEmpty() || cfg.labelOf(it).contains(q, ignoreCase = true) || it.label.contains(q, ignoreCase = true) }
-            .sortedWith { a, b -> col.compare(cfg.labelOf(a), cfg.labelOf(b)) }
-    }
+    val matches = remember(raw, q, cfg.renamed) { searchApps(raw, q, cfg) }
     DisposableEffect(matches) {
         DrawerState.submit = { matches.firstOrNull()?.let { Apps.launch(it); onClose() } }
         onDispose { DrawerState.submit = null }
@@ -411,6 +456,9 @@ private fun DrawerResults(query: String, onClose: () -> Unit) {
         if (single != null) { kotlinx.coroutines.delay(cfg.autoOpenDelayMs.toLong()); Apps.launch(single); onClose() }
     }
     if (matches.isEmpty()) Text(tr("Nessuna app", "No apps"), style = textStyle(15, p.onSurfaceVariant, 500), modifier = Modifier.padding(start = 8.dp))
+    else if (grid != null) LazyVerticalGrid(GridCells.Adaptive(84.dp), grid.fillMaxWidth(), reverseLayout = true) {
+        items(matches, key = { "g" + it.key }) { a -> AppTile(a, 48.dp, true, 12, onClose) }
+    }
     else LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(matches, key = { "s" + it.key }) { a -> ResultChip(a, onClose) }
     }
@@ -422,10 +470,7 @@ private fun DrawerResults(query: String, onClose: () -> Unit) {
 private fun ResultChip(app: AppEntry, onLaunched: () -> Unit) {
     val p = LocalPalette.current
     val cfg by Settings.state.collectAsState()
-    val px = with(LocalDensity.current) { 30.dp.roundToPx() }
-    val fg = p.primary.toArgbInt()
-    val bg = p.primaryContainer.toArgbInt()
-    val bmp by produceState<android.graphics.Bitmap?>(null, app.key, px, cfg.themedIcons, fg, bg) { value = Apps.icon(app, px, cfg.themedIcons, fg, bg) }
+    val bmp = rememberAppIcon(app, 30.dp)
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(

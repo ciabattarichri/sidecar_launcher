@@ -138,7 +138,8 @@ fun HomePage(modifier: Modifier) {
     // Observed (not a one-off read) so hiding/restoring a device updates the grid immediately.
     val cfg by Settings.state.collectAsState()
     val ha = cfg.homeProvider == "ha"
-    val ui by (if (ha) HomeAssistant.ui else GoogleHome.ui).collectAsState()
+    val alexa = cfg.homeProvider == "alexa"
+    val ui by (if (alexa) Alexa.ui else if (ha) HomeAssistant.ui else GoogleHome.ui).collectAsState()
     var showHidden by remember { mutableStateOf(false) }
 
     if (ha && (cfg.haUrl.isBlank() || cfg.haToken.isBlank())) {
@@ -149,7 +150,16 @@ fun HomePage(modifier: Modifier) {
         }
         return
     }
-    if (!ha && !ui.signedIn) {
+    if (alexa && !ui.signedIn) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Pill(Modifier.clickable { context.startActivity(Intent(context, AlexaLoginActivity::class.java).putExtra("domain", Alexa.domain)) }, background = p.primary) {
+                MIcon(Sym.HOME, 20.dp, p.onPrimary, filled = true)
+                Text(tr("Collega Alexa", "Connect Alexa"), style = textStyle(15, p.onPrimary, 600))
+            }
+        }
+        return
+    }
+    if (!ha && !alexa && !ui.signedIn) {
         Box(modifier, contentAlignment = Alignment.Center) {
             Pill(
                 Modifier.clickable { context.startActivity(Intent(context, LoginActivity::class.java)) },
@@ -177,7 +187,7 @@ fun HomePage(modifier: Modifier) {
         items(ui.devices.filter { showHidden || it.id !in hidden }, key = { it.id }) { d ->
             DevicePill(
                 d, isHidden = d.id in hidden,
-                onToggle = { scope.launch { if (ha) HomeAssistant.toggle(cfg.haUrl, cfg.haToken, d) else GoogleHome.toggle(d) } },
+                onToggle = { scope.launch { if (alexa) Alexa.toggle(d) else if (ha) HomeAssistant.toggle(cfg.haUrl, cfg.haToken, d) else GoogleHome.toggle(d) } },
                 onLongPress = { Settings.toggleDevice(d.id) },
             )
         }

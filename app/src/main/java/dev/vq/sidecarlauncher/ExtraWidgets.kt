@@ -164,6 +164,8 @@ fun TimerPage(modifier: Modifier) {
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(timers, key = { it.id }) { t -> TimerRow(t, now) }
             }
+            if (timers.any { it.endAt > now }) Text(tr("Pausa e stop si fanno nell'Orologio: tocca il timer, o ✕ per toglierlo e fermarlo lì.",
+                "Pause and stop happen in the Clock app: tap the timer, or ✕ to remove it and stop it there."), style = textStyle(12, p.onSurfaceVariant, 400))
         }
         if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Dial(minutes, { minutes = it }, { Timers.start(ctx, minutes * 60) }, Modifier.size(dialSize))
@@ -196,7 +198,8 @@ private fun TimerRow(t: KTimer, now: Long) {
         }
         Text(if (done) tr("Finito", "Done") else mmss(left), style = textStyle(30, if (done) p.onPrimaryContainer else p.onSurface, 700).copy(fontFamily = ClockFont))
         Text(t.label, style = textStyle(14, p.onSurfaceVariant, 500), modifier = Modifier.weight(1f), maxLines = 1)
-        Box(Modifier.size(30.dp).clip(CircleShape).clickable { Timers.forget(t.id) }, contentAlignment = Alignment.Center) {
+        // Other apps can't stop the Clock's timers: ✕ drops it here and opens the Clock's timers to stop it there.
+        Box(Modifier.size(30.dp).clip(CircleShape).clickable { Timers.forget(t.id); if (!done) Timers.openClock(ctx) }, contentAlignment = Alignment.Center) {
             MIcon(Sym.CLOSE, 18.dp, p.onSurfaceVariant)
         }
     }
@@ -285,7 +288,7 @@ fun NavPage(modifier: Modifier) {
     }
     Row(
         modifier.clip(RoundedCornerShape(20.dp)).clickable {
-            runCatching { n.intent?.send() ?: error("no intent") }.onFailure { Intents.openFor(ctx, "nav", Settings.state.value) }
+            if (!PhoneListener.send(ctx, n.intent)) Intents.openFor(ctx, "nav", Settings.state.value)
         },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
