@@ -56,4 +56,13 @@ val CHANGELOG = listOf(
         "Tocco su una notifica = apre l'app; il doppio tocco sul player ora nasconde sempre" to "Tap a notification = open the app; double tap now always hides the player",
         "Informazioni, cronologia delle novità e ringraziamenti ai beta tester" to "About, release history and thanks to the beta testers",
     )),
+    Release("0.6.1", "2026-12-02", null, listOf(
+        "Doppio tocco sull'area dell'orologio per spegnere lo schermo (facoltativo)" to "Double tap the clock area to turn the screen off (optional)",
+        "Ore lavorate: il «mese» segue il giorno di inizio del periodo di Billable Hours" to "Hours worked: the «month» follows Billable Hours' billing period start day",
+        "L'orologio segue il minuto di sistema, mai più un minuto indietro" to "The clock follows the system minute, never a minute behind",
+        "Widget Android: tieni premuta la pillola Widget per modificarli (niente più pulsante Modifica), e altezza regolabile (− / +) per ogni widget" to "App widgets: long press the Widgets pill to edit them (no more Edit button), and adjustable height (− / +) per widget",
+        "Toccare frecce e pulsanti dei widget non apre più il player per sbaglio (doppio tocco)" to "Tapping widget arrows and buttons no longer opens the player by mistake (double tap)",
+        "Meteo: frecce per vedere i prossimi giorni, fino a 5" to "Weather: arrows to see the next days, up to 5",
+        "Drawer più pulito, senza la barra delle lettere; login Alexa corretto" to "Cleaner drawer without the letter bar; Alexa sign-in fixed",
+    )),
 )

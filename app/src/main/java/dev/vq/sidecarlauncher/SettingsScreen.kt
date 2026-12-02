@@ -174,6 +174,32 @@ fun SettingsScreen(onClose: () -> Unit, requestPhotos: () -> Unit, initialPage: 
                 }
             }
 
+            section(tr("Gesti", "Gestures"))
+            item {
+                // Needs the left area: the clock column (or the hours page) beside the list, in portrait.
+                val sideBusy = (cfg.clockPlace == "column" && cfg.tabs.isNotEmpty()) || ("billable" in cfg.clockPages && Pebble.billableAvailable(ctx, cfg))
+                val leftArea = sideBusy || cfg.appListWidth != "full" || !cfg.showLabels
+                Dimmed(leftArea, tr("Serve l'area accanto alla lista (orologio in colonna o lista a metà larghezza)", "Needs the area beside the list (clock column or half-width list)")) {
+                    Column(Modifier.fillMaxWidth().then(cardModifier(true)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Choice(tr("Doppio tocco sull'area dell'orologio per spegnere lo schermo", "Double tap the clock area to turn the screen off"),
+                            listOf("Off", "On"), if (cfg.doubleTapSleep) 1 else 0, card = false) { i -> Settings.update { it.copy(doubleTapSleep = i == 1) } }
+                        if (cfg.doubleTapSleep) {
+                            var on by remember { mutableStateOf(SleepService.enabled) }
+                            val resumed by AppState.resumed.collectAsState()
+                            LaunchedEffect(resumed) { on = SleepService.enabled }
+                            if (on) Text(tr("✓ Servizio attivo", "✓ Service on"), style = textStyle(14, p.primary, 600))
+                            else {
+                                Hint(tr("Android permette di spegnere lo schermo solo tramite l'accessibilità: attiva «Sidecar Launcher: doppio tocco per spegnere». Non legge niente a schermo. Se è in grigio, prima Info app → ⋮ → Consenti impostazioni con restrizioni.",
+                                    "Android only lets apps turn the screen off through Accessibility: enable «Sidecar Launcher: double tap to sleep». It reads nothing on screen. If it's greyed out, first App info → ⋮ → Allow restricted settings."))
+                                Pill(Modifier.clickable { open(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS) }, background = p.primary) {
+                                    Text(tr("Apri accessibilità", "Open Accessibility"), style = textStyle(14, p.onPrimary, 600))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             section(tr("In basso: ricerca e fotocamera", "Bottom: search and camera"))
             item { Choice(tr("Barra di ricerca", "Search bar"), listOf(tr("Mostra", "Show"), tr("Nascondi", "Hide")), if (cfg.searchBar) 0 else 1) { i -> Settings.update { it.copy(searchBar = i == 0) } } }
             item {

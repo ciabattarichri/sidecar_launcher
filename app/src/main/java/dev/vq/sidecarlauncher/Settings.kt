@@ -97,6 +97,8 @@ data class LauncherConfig(
     val standbyOnBattery: Boolean = false,
     /** Android app widgets hosted in the "widgets" tab (AppWidget ids, in order). */
     val appWidgets: List<Int> = emptyList(),
+    /** Height (dp) chosen for each hosted widget when there are several (missing = automatic). */
+    val appWidgetHeights: Map<Int, Int> = emptyMap(),
     /** Layout editor. Portrait clock: "column" (beside the list), "top" (above the big widget), "status" (status bar), "hidden". */
     val clockPlace: String = "column",
     /** Portrait search/camera row: "column" (under the clock column) or "list" (under the app list). */
@@ -104,6 +106,8 @@ data class LauncherConfig(
     /** Landscape clock: "column", "status" or "hidden"; [landMirror] swaps the sides (rail on the left). */
     val landClock: String = "column",
     val landMirror: Boolean = false,
+    /** Double tap on the left area (clock column, portrait) turns the screen off (via SleepService). */
+    val doubleTapSleep: Boolean = false,
     /** Widget tabs put aside when the big widget is hidden from the editor (restored when it comes back). */
     val tabsAside: List<String> = emptyList(),
     // Home Assistant entities hidden from the widget live in hiddenDevices too (entity ids).
@@ -199,7 +203,8 @@ object Settings {
         .put("searchBar", c.searchBar).put("searchApp", c.searchApp).put("cameraButton", c.cameraButton)
         .put("agendaView", c.agendaView).put("homeProvider", c.homeProvider).put("haUrl", c.haUrl).put("haToken", c.haToken)
         .put("standby", c.standby).put("standbyDelaySec", c.standbyDelaySec).put("standbyOnBattery", c.standbyOnBattery).put("appWidgets", JSONArray(c.appWidgets))
-        .put("clockPlace", c.clockPlace).put("searchPlace", c.searchPlace).put("landClock", c.landClock).put("landMirror", c.landMirror)
+        .put("appWidgetHeights", JSONObject(c.appWidgetHeights.mapKeys { it.key.toString() } as Map<*, *>))
+        .put("clockPlace", c.clockPlace).put("searchPlace", c.searchPlace).put("landClock", c.landClock).put("landMirror", c.landMirror).put("doubleTapSleep", c.doubleTapSleep)
         .put("tabsAside", JSONArray(c.tabsAside))
         .put("configVersion", 2).put("navBar", c.navBar).put("statusBar", c.statusBar).put("background", c.background).put("cardOpacity", c.cardOpacity).put("topClockAlign", c.topClockAlign).put("appListWidth", c.appListWidth).put("pillOpacity", c.pillOpacity).put("statusNotifs", c.statusNotifs).put("statusStyle", c.statusStyle).put("statusPill", c.statusPill).put("paletteSeed", c.paletteSeed).put("setupVersion", c.setupVersion).put("pcHost", c.pcHost).put("pcPort", c.pcPort).put("pcToken", c.pcToken)
 
@@ -262,11 +267,13 @@ object Settings {
             standbyDelaySec = j.optInt("standbyDelaySec", d.standbyDelaySec).coerceIn(10, 3600),
             standbyOnBattery = j.optBoolean("standbyOnBattery", d.standbyOnBattery),
             appWidgets = j.optJSONArray("appWidgets")?.let { a -> (0 until a.length()).map { a.getInt(it) } } ?: d.appWidgets,
+            appWidgetHeights = j.optJSONObject("appWidgetHeights")?.let { o -> o.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to o.getInt(k) } }.toMap() } ?: d.appWidgetHeights,
             // Older configs: the clock page on/off decided it.
             clockPlace = j.optString("clockPlace").ifBlank { if (strs("clockPages")?.contains("clock") == false) "hidden" else "column" },
             searchPlace = j.optString("searchPlace", d.searchPlace),
             landClock = j.optString("landClock", d.landClock),
             landMirror = j.optBoolean("landMirror", d.landMirror),
+            doubleTapSleep = j.optBoolean("doubleTapSleep", d.doubleTapSleep),
             tabsAside = strs("tabsAside")?.filter { it in LauncherConfig.ALL_TABS } ?: d.tabsAside,
             pcHost = j.optString("pcHost", d.pcHost),
             pcPort = j.optInt("pcPort", d.pcPort),

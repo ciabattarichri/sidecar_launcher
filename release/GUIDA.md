@@ -46,7 +46,7 @@
 - **Agenda**: lista dei prossimi 7 giorni, oppure calendario del mese (*Impostazioni → Calendari → Vista*): frecce o swipe verticale per cambiare mese, tocco su un giorno per vederne gli impegni, tocco sul titolo per tornare a oggi
 - **Timer** (da attivare in *Widget e orologio*): gira la rotella e tocca il centro, oppure scegli 1/3/5/10/15/30 min. I timer li fa suonare l'app Orologio (funzionano anche a telefono bloccato); mentre un timer corre lo schermo resta acceso. Tocco su un timer → app Orologio per mettere in pausa o fermare
 - **Navigazione** (da attivare): durante la navigazione di Google Maps (o Waze) mostra freccia, distanza, via e orario di arrivo; si apre da sola quando parte la navigazione, tocco → torna a Maps
-- **Widget Android** (da attivare): ospita i widget veri delle altre app (Google Tasks, Keep, Todoist, meteo…). «Aggiungi un widget», poi Android chiede una volta il permesso; «Modifica» per riordinarli o toglierli
+- **Widget Android** (da attivare): ospita i widget veri delle altre app (Google Tasks, Keep, Todoist, meteo…). «Aggiungi un widget», poi Android chiede una volta il permesso; tieni premuta la pillola «Widget» per riordinarli, ridimensionarli o toglierli
 - **Notifiche**: tocco apre l'app, **X** in alto a destra elimina
 - **Casa**: tocco accende/spegne un dispositivo, pressione lunga lo nasconde
 
@@ -57,7 +57,7 @@ Compare da solo quando c'è musica: precedente / play-pausa / successivo.
 
 ### In orizzontale
 Gira il telefono (con la rotazione automatica attiva): a sinistra orologio, data, meteo e i prossimi due giorni (o il player quando c'è musica), al centro i widget, a destra la **barra delle app fissate**.
-- **⋮** in fondo alla barra (o **swipe verso sinistra** sulla barra) → **tutte le app**: app recenti, griglia A–Z e **indice delle lettere** sul bordo (tocca o scorri per saltare, senza tastiera). **Swipe a destra**, **X** o **Indietro** per chiudere
+- **⋮** in fondo alla barra (o **swipe verso sinistra** sulla barra) → **tutte le app**: app recenti e griglia A–Z. **Swipe a destra**, **X** o **Indietro** per chiudere
 - **🔍** in cima alla barra → ricerca: i risultati compaiono in una riga sopra la tastiera
 - **Pressione lunga** su un'app → menu (rinomina, fissa, nascondi, info, disinstalla)
 - La barra di stato mostra anche il testo dell'ultima notifica

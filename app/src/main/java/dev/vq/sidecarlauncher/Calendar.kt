@@ -64,7 +64,7 @@ fun MonthPage(agenda: List<CalEvent>, modifier: Modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val title = month.atDay(1).format(DateTimeFormatter.ofPattern("LLLL yyyy", I18n.locale)).replaceFirstChar { it.uppercase() }
             Text(title, style = textStyle(17, p.onSurface, 700), modifier = Modifier.weight(1f).padding(start = 4.dp)
-                .clip(CircleShape).clickable { month = YearMonth.from(today); selected = today }.padding(horizontal = 6.dp, vertical = 2.dp))
+                .clip(CircleShape).noDoubleTap().clickable { month = YearMonth.from(today); selected = today }.padding(horizontal = 6.dp, vertical = 2.dp))
             ArrowBtn(Sym.CHEVRON_LEFT) { go(-1) }
             ArrowBtn(Sym.CHEVRON_RIGHT) { go(1) }
         }
@@ -119,7 +119,7 @@ fun MonthPage(agenda: List<CalEvent>, modifier: Modifier) {
 @Composable
 private fun ArrowBtn(sym: Char, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Box(Modifier.size(34.dp).clip(CircleShape).background(p.surfaceContainerHigh).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(34.dp).clip(CircleShape).background(p.surfaceContainerHigh).noDoubleTap().clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         MIcon(sym, 20.dp, p.onSurface)
     }
     Spacer(Modifier.width(4.dp))
@@ -129,7 +129,7 @@ private fun ArrowBtn(sym: Char, onClick: () -> Unit) {
 private fun DayCell(day: LocalDate, inMonth: Boolean, isToday: Boolean, isSelected: Boolean, dots: List<Color>, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     // Dots overlap the bottom of the cell so short rows (6-week months) never clip them.
-    Box(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
+    Box(modifier.clip(RoundedCornerShape(12.dp)).noDoubleTap().clickable(onClick = onClick)) {
         val bg = when { isToday -> p.primary; isSelected -> p.secondaryContainer; else -> Color.Transparent }
         val fg = when { isToday -> p.onPrimary; isSelected -> p.onSecondaryContainer; inMonth -> p.onSurface; else -> p.outline }
         Box(Modifier.align(Alignment.Center).offset(y = (-2).dp).size(26.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {

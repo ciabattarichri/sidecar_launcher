@@ -216,7 +216,7 @@ private fun RowScope.Segment(
             .fillMaxSize()
             .clip(shape)
             .background(bg)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .noDoubleTap().clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { MIcon(symbol, 24.dp, fg, filled = true) }
 }

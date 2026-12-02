@@ -197,7 +197,7 @@ fun HomePage(modifier: Modifier) {
                     if (showHidden) tr("Tieni premuto per ripristinare · nascondi", "Long-press to restore · hide") else tr("${hidden.size} nascosti · mostra", "${hidden.size} hidden · show"),
                     style = textStyle(13, p.onSurfaceVariant, 500),
                     modifier = Modifier.clip(CircleShape).background(p.surfaceContainerHigh)
-                        .clickable { showHidden = !showHidden }.padding(horizontal = 14.dp, vertical = 6.dp),
+                        .noDoubleTap().clickable { showHidden = !showHidden }.padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
         }

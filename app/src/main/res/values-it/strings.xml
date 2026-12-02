@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sleep_service_label">Sidecar Launcher: doppio tocco per spegnere</string>
+    <string name="sleep_service_description">Permette a Sidecar Launcher di spegnere lo schermo con un doppio tocco sulla home. Non legge niente di quello che c\'è a schermo e non riceve eventi: esegue solo l\'azione di blocco schermo.</string>
+</resources>

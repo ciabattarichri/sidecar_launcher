@@ -56,6 +56,17 @@
         </activity>
 
         <activity android:name=".AlexaLoginActivity" android:exported="false" />
+        <!-- Double tap to sleep (optional): only performs the lock-screen action -->
+        <service
+            android:name=".SleepService"
+            android:exported="false"
+            android:label="@string/sleep_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/sleep_service" />
+        </service>
         <activity android:name=".LoginActivity" android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 

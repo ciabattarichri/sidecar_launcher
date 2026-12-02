@@ -48,7 +48,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import java.text.Normalizer
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
 
@@ -237,10 +236,6 @@ internal fun AppTile(app: AppEntry, icon: Dp, label: Boolean, labelSp: Int, onLa
 
 // ---- Drawer ------------------------------------------------------------------------------------
 
-private fun initial(label: String): Char {
-    val c = Normalizer.normalize(label.trim().take(1), Normalizer.Form.NFD).firstOrNull()?.uppercaseChar() ?: '#'
-    return if (c in 'A'..'Z') c else '#'
-}
 
 /** Drawer open/closed, shared by landscape (rail) and portrait ("Pinned + all apps"). */
 object DrawerUi {
@@ -378,13 +373,7 @@ private fun DrawerBrowse(modifier: Modifier, onClose: () -> Unit) {
     }
     val byKey = remember(apps) { apps.associateBy { it.key } }
     val recents = recentKeys.mapNotNull { byKey[it] }.take(8)
-    val firstIndex = remember(apps) {
-        val m = LinkedHashMap<Char, Int>()
-        apps.forEachIndexed { i, a -> m.putIfAbsent(initial(cfg.labelOf(a)), i) }
-        m
-    }
     val grid = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (recents.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MIcon(Sym.HISTORY, 18.dp, p.onSurfaceVariant)
@@ -392,48 +381,9 @@ private fun DrawerBrowse(modifier: Modifier, onClose: () -> Unit) {
                 items(recents, key = { "r" + it.key }) { a -> Box(Modifier.width(64.dp)) { AppTile(a, 36.dp, false, 11, onClose) } }
             }
         }
-        Row(Modifier.weight(1f).fillMaxWidth()) {
-            LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.weight(1f).fillMaxHeight(), state = grid,
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items(apps, key = { it.key }) { a -> AppTile(a, 48.dp, true, 12, onClose) }
-            }
-            LetterIndex(firstIndex.keys.toList(), Modifier.width(26.dp).fillMaxHeight()) { c ->
-                firstIndex[c]?.let { scope.launch { grid.scrollToItem(it) } }
-            }
-        }
-    }
-}
-
-/** Tap or slide along the letters: the grid jumps there. */
-@Composable
-private fun LetterIndex(letters: List<Char>, modifier: Modifier, onLetter: (Char) -> Unit) {
-    val p = LocalPalette.current
-    var current by remember { mutableStateOf<Char?>(null) }
-    Column(
-        modifier.clip(CircleShape).background(p.surfaceContainerHigh).pointerInput(letters) {
-            awaitEachGesture {
-                fun pick(y: Float) {
-                    if (letters.isEmpty()) return
-                    val i = (y / size.height * letters.size).toInt().coerceIn(0, letters.lastIndex)
-                    if (letters[i] != current) { current = letters[i]; onLetter(letters[i]) }
-                }
-                val down = awaitFirstDown()
-                pick(down.position.y)
-                while (true) {
-                    val e = awaitPointerEvent()
-                    val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!c.pressed) break
-                    pick(c.position.y); c.consume()
-                }
-                current = null
-            }
-        }.padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        letters.forEach { c ->
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text(c.toString(), style = textStyle(11, if (c == current) p.primary else p.onSurfaceVariant, if (c == current) 800 else 600))
-            }
+        LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.weight(1f).fillMaxWidth(), state = grid,
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(apps, key = { it.key }) { a -> AppTile(a, 48.dp, true, 12, onClose) }
         }
     }
 }

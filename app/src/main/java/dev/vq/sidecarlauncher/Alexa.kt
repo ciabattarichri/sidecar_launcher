@@ -214,10 +214,13 @@ class AlexaLoginActivity : ComponentActivity() {
     }
 
     private fun check(url: String) {
-        if (done || "/ap/" in url) return // still on Amazon's sign-in / 2FA pages
-        val jar = CookieManager.getInstance().getCookie("https://alexa.amazon.$domain")
-            ?: CookieManager.getInstance().getCookie("https://www.amazon.$domain") ?: return
-        if (!jar.contains("at-") && !jar.contains("session-token")) return
+        // Still on Amazon's sign-in, password, 2FA or captcha pages (the new flow lives under /ax/).
+        if (done || "/ap/" in url || "/ax/" in url || "signin" in url) return
+        val jar = CookieManager.getInstance().getCookie("https://www.amazon.$domain") ?: return
+        // Only a real sign-in sets the "at-…" auth cookies; session-id/session-token exist for every visitor
+        // (that's why it used to close right after the e-mail step).
+        val names = jar.split(";").map { it.trim().substringBefore("=") }
+        if (names.none { it.startsWith("at-") || it.startsWith("sess-at-") }) return
         done = true
         Alexa.signIn(jar, domain)
         Toast.makeText(this, tr("Alexa collegata", "Alexa connected"), Toast.LENGTH_LONG).show()

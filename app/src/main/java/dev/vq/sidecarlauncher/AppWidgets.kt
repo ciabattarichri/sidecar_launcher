@@ -44,6 +44,8 @@ object AppWidgets {
     lateinit var manager: AppWidgetManager
     /** Picker overlay open. */
     val picking = MutableStateFlow(false)
+    /** Edit mode (arrows / delete on each widget), turned on by a long press on the Widgets tab pill. */
+    val editing = MutableStateFlow(false)
     /** Widget waiting for its configuration screen to answer. */
     private var configuring: Int? = null
 
@@ -71,7 +73,12 @@ object AppWidgets {
 
     fun remove(id: Int) {
         runCatching { host.deleteAppWidgetId(id) }
-        Settings.update { it.copy(appWidgets = it.appWidgets - id) }
+        Settings.update { it.copy(appWidgets = it.appWidgets - id, appWidgetHeights = it.appWidgetHeights - id) }
+    }
+
+    /** Taller / shorter, in steps, between a compact minimum and the whole tab. */
+    fun resize(id: Int, currentDp: Int, delta: Int, maxDp: Int) = Settings.update { c ->
+        c.copy(appWidgetHeights = c.appWidgetHeights + (id to (currentDp + delta).coerceIn(72, maxDp)))
     }
 
     fun move(id: Int, delta: Int) = Settings.update { c ->
@@ -97,12 +104,12 @@ object AppWidgets {
     }
 }
 
-/** The tab: hosted widgets (one fills the tab; several stack and scroll), "Edit" to add/remove/reorder. */
+/** The tab: hosted widgets (one fills the tab; several stack and scroll); long press its tab pill to edit. */
 @Composable
 fun AppWidgetsPage(modifier: Modifier) {
     val p = LocalPalette.current
     val cfg by Settings.state.collectAsState()
-    var editing by remember { mutableStateOf(false) }
+    val editing by AppWidgets.editing.collectAsState()
     val ids = cfg.appWidgets
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (ids.isEmpty()) {
@@ -116,15 +123,16 @@ fun AppWidgetsPage(modifier: Modifier) {
             }
             return@Column
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
-            if (editing) Pill(Modifier.clickable { AppWidgets.picking.value = true }, background = p.surfaceContainerHigh, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                MIcon(Sym.ADD, 16.dp, p.primary)
-                Text(tr("Aggiungi", "Add"), style = textStyle(13, p.onSurface, 600))
-            }
-            Pill(Modifier.clickable { editing = !editing }, background = if (editing) p.primaryContainer else p.surfaceContainerHigh,
+        // Edit mode (long press on the Widgets pill): add and done on top, the per-widget buttons below.
+        if (editing) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            Pill(Modifier.noDoubleTap().clickable { AppWidgets.picking.value = true }, background = p.surfaceContainerHigh,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                MIcon(if (editing) Sym.CLOSE else Sym.EDIT, 16.dp, if (editing) p.onPrimaryContainer else p.primary)
-                Text(if (editing) tr("Fine", "Done") else tr("Modifica", "Edit"), style = textStyle(13, if (editing) p.onPrimaryContainer else p.onSurface, 600))
+                MIcon(Sym.ADD, 16.dp, p.primary)
+                Text(tr("Aggiungi", "Add"), style = textStyle(14, p.onSurface, 600))
+            }
+            Pill(Modifier.noDoubleTap().clickable { AppWidgets.editing.value = false }, background = p.primary,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                Text(tr("Fatto", "Done"), style = textStyle(14, p.onPrimary, 600))
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -133,13 +141,17 @@ fun AppWidgetsPage(modifier: Modifier) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), userScrollEnabled = !one) {
                 items(ids, key = { it }) { id ->
                     val info = remember(id) { AppWidgets.manager.getAppWidgetInfo(id) }
-                    // Several: each gets its own minimum height (at least a third of the tab).
-                    val height = if (one) h else maxOf(h / 3, with(LocalDensity.current) { (info?.minHeight ?: 0).toDp() }).coerceAtMost(h)
+                    // Several: the height you chose, else its own minimum (at least a third of the tab).
+                    val auto = maxOf(h / 3, with(LocalDensity.current) { (info?.minHeight ?: 0).toDp() })
+                    val height = if (one) h else (cfg.appWidgetHeights[id]?.dp ?: auto).coerceIn(72.dp, h)
                     Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(20.dp))) {
                         if (info == null) Text(tr("Widget non più disponibile", "Widget no longer available"), style = textStyle(14, p.onSurfaceVariant, 400), modifier = Modifier.align(Alignment.Center))
                         else HostedWidget(id, info, Modifier.fillMaxSize())
                         if (editing || info == null) Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (ids.size > 1) {
+                                // Height: − / + in 48 dp steps (one widget alone always fills the tab).
+                                EditButton(Sym.REMOVE) { AppWidgets.resize(id, height.value.toInt(), -48, h.value.toInt()) }
+                                EditButton(Sym.ADD) { AppWidgets.resize(id, height.value.toInt(), 48, h.value.toInt()) }
                                 EditButton(Sym.ARROW_UP) { AppWidgets.move(id, -1) }
                                 EditButton(Sym.ARROW_DOWN) { AppWidgets.move(id, 1) }
                             }
@@ -155,7 +167,7 @@ fun AppWidgetsPage(modifier: Modifier) {
 @Composable
 private fun EditButton(sym: Char, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Box(Modifier.size(34.dp).clip(CircleShape).background(p.surfaceContainerHighest).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(34.dp).clip(CircleShape).background(p.surfaceContainerHighest).noDoubleTap().clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         MIcon(sym, 18.dp, p.onSurface)
     }
 }

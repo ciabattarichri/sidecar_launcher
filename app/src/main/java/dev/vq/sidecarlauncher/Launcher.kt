@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,11 +77,20 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
     val cfg by Settings.state.collectAsState()
 
     // Minute clock: the screen recomposes at most once a minute.
-    val now by produceState(LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)) {
-        while (true) {
-            value = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)
-            delay(60_000 - System.currentTimeMillis() % 60_000)
+    // Minute clock driven by the system's own minute tick (same moment as the status-bar clock) and
+    // refreshed on return to the home: a timer of ours could fall behind while the home sleeps (Samsung).
+    var now by remember { mutableStateOf(LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)) }
+    val resumedNow by AppState.resumed.collectAsState()
+    LaunchedEffect(resumedNow) { now = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES) }
+    DisposableEffect(Unit) {
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) { now = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES) }
         }
+        val f = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_TIME_TICK); addAction(android.content.Intent.ACTION_TIME_CHANGED); addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ctx.registerReceiver(r, f)
+        onDispose { ctx.unregisterReceiver(r) }
     }
 
     var agenda by remember { mutableStateOf(emptyList<CalEvent>()) }
@@ -234,11 +245,13 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
                 AppArea(Modifier.weight(1f).fillMaxWidth()) { searching = it }
                 if (searchUnderList) SearchBar(cfg)
             }
+            // Optional double tap to sleep on the left area (the clock column).
+            val sleepTap = if (cfg.doubleTapSleep) Modifier.onDoubleTapAnywhere { sleepOrExplain(ctx) } else Modifier
             if (cfg.leftHanded) {
                 ListSide(Modifier.weight(0.56f).fillMaxHeight())
-                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight(), withClock = columnClock, showSearch = !searchUnderList)
+                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight().then(sleepTap), withClock = columnClock, showSearch = !searchUnderList)
             } else {
-                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight(), withClock = columnClock, showSearch = !searchUnderList)
+                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight().then(sleepTap), withClock = columnClock, showSearch = !searchUnderList)
                 ListSide(Modifier.weight(0.56f).fillMaxHeight())
             }
         }
@@ -277,7 +290,7 @@ internal val TAB_INFO = mapOf(
     "photos" to (Sym.PHOTO to "Foto|Photos"),
     "timer" to (Sym.TIMER to "Timer|Timer"),
     "nav" to (Sym.NAVIGATION to "Navigazione|Navigation"),
-    "widgets" to (Sym.WIDGETS to "Widget Android|App widgets"),
+    "widgets" to (Sym.WIDGETS to "Widget|Widgets"),
 )
 
 @Composable
@@ -302,14 +315,36 @@ internal fun WidgetCard(agenda: List<CalEvent>, weather: Weather?, onSettings: (
     LaunchedEffect(navigating) { if (navigating) tabs.indexOf("nav").takeIf { it >= 0 }?.let { pager.animateScrollToPage(it) } }
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.surfaceContainer)) {
         // Scrolls sideways when the tabs don't fit.
-        Row(Modifier.padding(top = 12.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp),
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The selected tab always scrolls fully into view (with many tabs the row scrolls).
+        val tabScroll = androidx.compose.foundation.rememberScrollState()
+        val density = LocalDensity.current
+        val pillAt = remember { androidx.compose.runtime.mutableStateMapOf<Int, IntArray>() }
+        // Leaving the Widgets tab ends its edit mode.
+        LaunchedEffect(pager.currentPage) { if (tabs.getOrNull(pager.currentPage) != "widgets") AppWidgets.editing.value = false }
+        LaunchedEffect(pager.currentPage, pillAt[pager.currentPage]?.get(1), tabScroll.viewportSize) {
+            val b = pillAt[pager.currentPage] ?: return@LaunchedEffect
+            val view = tabScroll.viewportSize
+            if (view <= 0) return@LaunchedEffect
+            val edge = with(density) { 12.dp.roundToPx() }
+            if (b[0] - edge < tabScroll.value) tabScroll.animateScrollTo((b[0] - edge).coerceAtLeast(0))
+            else if (b[0] + b[1] + edge > tabScroll.value + view) tabScroll.animateScrollTo(b[0] + b[1] + edge - view)
+        }
+        Row(Modifier.weight(1f).horizontalScroll(tabScroll).padding(start = 12.dp, end = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             tabs.forEachIndexed { i, key ->
                 val (icon, label) = TAB_INFO.getValue(key)
                 val sel = pager.currentPage == i
                 val fg = if (sel) p.onPrimaryContainer else p.onSurfaceVariant
                 Pill(
-                    Modifier.clickable { scope.launch { pager.animateScrollToPage(i) } },
+                    // Long press on the Widgets pill: edit the app widgets (add, resize, move, remove).
+                    Modifier.trackPill(i, pillAt).noDoubleTap().combinedClickable(
+                        onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                        onLongClick = if (key == "widgets") ({
+                            scope.launch { pager.animateScrollToPage(i) }
+                            if (cfg.appWidgets.isEmpty()) AppWidgets.picking.value = true else AppWidgets.editing.value = true
+                        }) else null,
+                    ),
                     background = if (sel) p.primaryContainer else p.surfaceContainerHigh,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 ) {
@@ -318,6 +353,7 @@ internal fun WidgetCard(agenda: List<CalEvent>, weather: Weather?, onSettings: (
                     if (sel) Text(l.split("|").let { if (I18n.en) it.last() else it.first() }, style = textStyle(14, fg, 600), maxLines = 1, softWrap = false)
                 }
             }
+        }
         }
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), key = { tabs.getOrElse(it) { "" } }) { page ->
             val key = tabs.getOrNull(page)
@@ -342,6 +378,10 @@ internal fun WidgetCard(agenda: List<CalEvent>, weather: Weather?, onSettings: (
         }
     }
 }
+
+/** Remembers where tab pill [i] sits in the scrolling row (x, width in px). */
+private fun Modifier.trackPill(i: Int, into: MutableMap<Int, IntArray>) =
+    this.then(Modifier.onGloballyPositioned { into[i] = intArrayOf(it.positionInParent().x.toInt(), it.size.width) })
 
 // ---- Clock pager (bottom, rolling) -----------------------------------------------------------------
 
@@ -451,23 +491,33 @@ private fun BillableCard(t: Billable.Totals) {
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
         @Composable
-        fun block(label: String, icon: Char, filled: Boolean, sec: Long, amount: Double) {
+        fun block(label: String, icon: Char, filled: Boolean, sec: Long, amount: Double, sub: String = "") {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MIcon(icon, 18.dp, p.primary, filled = filled)
                     Text(label, style = textStyle(14, fg, 600))
                 }
+                // Custom billing period: its dates under the label ("15 nov – 14 dic").
+                if (sub.isNotEmpty()) Text(sub, style = textStyle(11, fg.copy(alpha = 0.75f), 500), maxLines = 1, softWrap = false)
                 Text(Billable.hm(sec), style = textStyle(40, p.primary, 700).copy(fontFamily = ClockFont, lineHeight = 44.sp()))
                 if (t.hasRates) Text(Billable.money(amount, t.currency), style = textStyle(14, fg, 500), maxLines = 1)
             }
         }
         block(if (t.running != null) tr("In corso", "Running") else tr("Oggi", "Today"), Sym.TIMER, t.running != null, t.todaySec, t.todayAmount)
         Box(Modifier.fillMaxWidth().height(1.dp).background(fg.copy(alpha = 0.15f)))
-        block(tr("Mese", "Month"), Sym.WORK, false, t.monthSec, t.monthAmount)
+        block(t.periodLabel, Sym.WORK, false, t.monthSec, t.monthAmount, sub = t.periodRange)
     }
 }
 
 // ---- App list (bottom) -------------------------------------------------------------------------------
+
+/** Double tap to sleep: locks the screen, or (service off) says how to turn it on and opens its settings. */
+internal fun sleepOrExplain(ctx: android.content.Context) {
+    if (SleepService.sleep()) return
+    android.widget.Toast.makeText(ctx, tr("Per spegnere lo schermo attiva «Sidecar Launcher: doppio tocco per spegnere» nell'accessibilità",
+        "To turn the screen off, enable «Sidecar Launcher: double tap to sleep» in Accessibility"), android.widget.Toast.LENGTH_LONG).show()
+    runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
 
 /** An app's icon at [size] (themed if chosen), loaded off the main thread and cached; null until ready. */
 @Composable
@@ -769,8 +819,20 @@ internal fun Modifier.onDoubleTapAnywhere(action: () -> Unit) = pointerInput(Uni
             if (!c.pressed) { up = c; break }
         }
         val u = up
-        if (u == null || moved || multi || u.uptimeMillis - down.uptimeMillis >= longPress) { lastUp = 0L; return@awaitEachGesture }
+        // A tap on a button marked noDoubleTap (arrows, tabs, timer…) neither starts nor completes a double tap.
+        val onButton = DoubleTapGuard.downAt == down.uptimeMillis
+        if (u == null || moved || multi || onButton || u.uptimeMillis - down.uptimeMillis >= longPress) { lastUp = 0L; return@awaitEachGesture }
         if (second) { lastUp = 0L; action() } else { lastUp = u.uptimeMillis; lastPos = u.position }
+    }
+}
+
+/** Last down that landed on a noDoubleTap button (its uptime), read by onDoubleTapAnywhere on the up. */
+internal object DoubleTapGuard { @Volatile var downAt = -1L }
+
+/** Marks a button so that tapping it quickly (e.g. arrows, twice) never counts as a double tap for the area around it. */
+internal fun Modifier.noDoubleTap() = pointerInput(Unit) {
+    awaitEachGesture {
+        DoubleTapGuard.downAt = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial).uptimeMillis
     }
 }
 

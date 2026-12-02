@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sleep_service_label">Sidecar Launcher: double tap to sleep</string>
+    <string name="sleep_service_description">Lets Sidecar Launcher turn the screen off when you double tap the home screen. It doesn\'t read anything on screen and receives no events: it only performs the lock-screen action.</string>
+</resources>

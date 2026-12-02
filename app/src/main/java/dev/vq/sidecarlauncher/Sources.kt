@@ -212,7 +212,7 @@ fun NotificationsPage(modifier: Modifier) {
                 }
                 if (n.clearable) {
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(32.dp).clip(CircleShape).clickable { PhoneListener.dismiss(n.key) }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(32.dp).clip(CircleShape).noDoubleTap().clickable { PhoneListener.dismiss(n.key) }, contentAlignment = Alignment.Center) {
                         MIcon(Sym.CLOSE, 18.dp, p.onSurfaceVariant)
                     }
                 }

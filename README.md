@@ -26,7 +26,7 @@ kitchen counter. A short tour on first start shows the gestures.
 <p align="center">
   <img src="docs/img/landscape-weather.jpg" width="49%" alt="Landscape: clock, two-day forecast, hourly weather widget, pinned apps rail">
   <img src="docs/img/landscape-timer.jpg" width="49%" alt="Landscape, blue palette: kitchen timer with dial and presets">
-  <img src="docs/img/landscape-drawer.jpg" width="49%" alt="Landscape, purple palette: app drawer with recents, A–Z grid and letter index">
+  <img src="docs/img/landscape-drawer.jpg" width="49%" alt="Landscape, purple palette: app drawer with recents and A–Z grid">
   <img src="docs/img/landscape-standby.jpg" width="49%" alt="Standby while charging: big clock, date, weather, battery">
 </p>
 <p align="center"><sub>Weather · timer (blue) · app drawer (purple) · standby while charging</sub></p>
@@ -87,7 +87,7 @@ Follows the phone's auto-rotate setting (locked rotation keeps portrait).
 
 * Left: clock, date and weather, the next two days — or the player while music plays.
 * Right: a rail of pinned apps; **⋮** (or a swipe left on the rail) slides in the **app drawer**: recent
-  apps, an A–Z grid and a letter index to jump without typing; 🔍 searches, with the results in one row
+  apps and an A–Z grid; 🔍 searches, with the results in one row
   right above the keyboard.
 * The status bar also shows the latest notification's text.
 * The widget tabs can be the same as in portrait or chosen separately (*Widgets and clock*).

@@ -154,7 +154,7 @@ fun TimerPage(modifier: Modifier) {
         fun Controls(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(1, 3, 5, 10, 15, 30).forEach { m ->
-                    Pill(Modifier.clickable { Timers.start(ctx, m * 60) }, background = p.surfaceContainerHigh, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+                    Pill(Modifier.noDoubleTap().clickable { Timers.start(ctx, m * 60) }, background = p.surfaceContainerHigh, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
                         Text("$m min", style = textStyle(15, p.onSurface, 600))
                     }
                 }
@@ -185,7 +185,7 @@ private fun TimerRow(t: KTimer, now: Long) {
     val done = left <= 0
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (done) p.primaryContainer else p.surfaceContainerHigh)
-            .clickable { Timers.openClock(ctx) }.padding(horizontal = 12.dp, vertical = 6.dp),
+            .noDoubleTap().clickable { Timers.openClock(ctx) }.padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val frac = if (done) 1f else 1f - left.toFloat() / t.durationMs
@@ -199,7 +199,7 @@ private fun TimerRow(t: KTimer, now: Long) {
         Text(if (done) tr("Finito", "Done") else mmss(left), style = textStyle(30, if (done) p.onPrimaryContainer else p.onSurface, 700).copy(fontFamily = ClockFont))
         Text(t.label, style = textStyle(14, p.onSurfaceVariant, 500), modifier = Modifier.weight(1f), maxLines = 1)
         // Other apps can't stop the Clock's timers: ✕ drops it here and opens the Clock's timers to stop it there.
-        Box(Modifier.size(30.dp).clip(CircleShape).clickable { Timers.forget(t.id); if (!done) Timers.openClock(ctx) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(30.dp).clip(CircleShape).noDoubleTap().clickable { Timers.forget(t.id); if (!done) Timers.openClock(ctx) }, contentAlignment = Alignment.Center) {
             MIcon(Sym.CLOSE, 18.dp, p.onSurfaceVariant)
         }
     }
@@ -243,7 +243,7 @@ private fun Dial(minutes: Int, onChange: (Int) -> Unit, onStart: () -> Unit, mod
             drawCircle(knob, w * 0.32f, Offset(center.x + r * cos(rad).toFloat(), center.y + r * sin(rad).toFloat()))
         }
         Column(
-            Modifier.fillMaxSize(0.52f).clip(CircleShape).background(p.primaryContainer).clickable(onClick = onStart),
+            Modifier.fillMaxSize(0.52f).clip(CircleShape).background(p.primaryContainer).noDoubleTap().clickable(onClick = onStart),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
             Text("$minutes", style = textStyle(40, p.onPrimaryContainer, 800).copy(fontFamily = ClockFont, lineHeight = 42.sp()))
@@ -268,7 +268,7 @@ fun NavPage(modifier: Modifier) {
             Text(tr("Avvia la navigazione in Maps: qui compaiono le indicazioni. Tornando alla home Maps resta anche in una finestrella.",
                 "Start navigating in Maps: directions show up here. Back on the home screen Maps also stays in a small window."),
                 style = textStyle(14, p.onSurfaceVariant, 400), textAlign = TextAlign.Center)
-            Pill(Modifier.clickable { Intents.openFor(ctx, "nav", Settings.state.value) }, background = p.primary) {
+            Pill(Modifier.noDoubleTap().clickable { Intents.openFor(ctx, "nav", Settings.state.value) }, background = p.primary) {
                 MIcon(Sym.NAVIGATION, 18.dp, p.onPrimary, filled = true)
                 Text(tr("Apri Maps", "Open Maps"), style = textStyle(15, p.onPrimary, 600))
             }

@@ -199,6 +199,7 @@ object Sym {
     const val PALETTE = '\ue40a'
     const val DASHBOARD = '\ue871'
     const val WIDGETS = '\ue1bd'
+    const val REMOVE = '\ue15b'
 }
 
 @Composable
