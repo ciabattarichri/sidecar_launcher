@@ -141,6 +141,9 @@ fun HomePage(modifier: Modifier) {
     val alexa = cfg.homeProvider == "alexa"
     val ui by (if (alexa) Alexa.ui else if (ha) HomeAssistant.ui else GoogleHome.ui).collectAsState()
     var showHidden by remember { mutableStateOf(false) }
+    // After a tap the new state shows right away and stays for 5 s, whatever the cloud says meanwhile (it often
+    // answers with the old state for a moment); then the real state is fetched again and shown.
+    val pending = remember { androidx.compose.runtime.mutableStateMapOf<String, Pair<Boolean, Long>>() }
 
     if (ha && (cfg.haUrl.isBlank() || cfg.haToken.isBlank())) {
         Box(modifier, contentAlignment = Alignment.Center) {
@@ -184,10 +187,21 @@ fun HomePage(modifier: Modifier) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val hidden = cfg.hiddenDevices
-        items(ui.devices.filter { showHidden || it.id !in hidden }, key = { it.id }) { d ->
+        items(ui.devices.filter { showHidden || it.id !in hidden }, key = { it.id }) { real ->
+            val d = pending[real.id]?.let { (on, _) -> real.copy(state = (real.state ?: DevState(true, null, null, null, null, null)).copy(on = on)) } ?: real
             DevicePill(
                 d, isHidden = d.id in hidden,
-                onToggle = { scope.launch { if (alexa) Alexa.toggle(d) else if (ha) HomeAssistant.toggle(cfg.haUrl, cfg.haToken, d) else GoogleHome.toggle(d) } },
+                onToggle = {
+                    val stamp = System.nanoTime()
+                    pending[d.id] = (d.state?.on != true) to stamp
+                    scope.launch { if (alexa) Alexa.toggle(d) else if (ha) HomeAssistant.toggle(cfg.haUrl, cfg.haToken, d) else GoogleHome.toggle(d) }
+                    scope.launch {
+                        kotlinx.coroutines.delay(5_000)
+                        if (pending[d.id]?.second != stamp) return@launch // tapped again: that tap's timer takes over
+                        if (alexa) Alexa.refresh() else if (ha) HomeAssistant.refresh(cfg.haUrl, cfg.haToken) else GoogleHome.refresh()
+                        if (pending[d.id]?.second == stamp) pending.remove(d.id)
+                    }
+                },
                 onLongPress = { Settings.toggleDevice(d.id) },
             )
         }

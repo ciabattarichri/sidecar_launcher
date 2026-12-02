@@ -191,6 +191,8 @@ object Sym {
     const val BATTERY_BOLT = '\uf305'
     const val EDIT = '\uf097'
     const val DELETE = '\ue92e'
+    const val OPEN_IN_FULL = '\uf1ce'
+    const val CLOSE_FULLSCREEN = '\uf1cf'
     const val CHEVRON_LEFT = '\ue5cb'
     const val CHEVRON_RIGHT = '\ue5cc'
     const val NAVIGATION = '\ue55d'

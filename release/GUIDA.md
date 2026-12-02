@@ -2,7 +2,7 @@
 
 ## Installazione
 
-1. Serve **Android 13 o superiore**. Installa `sidecar_launcher-0.6.1.apk` (consenti "installa app sconosciute"). Se **Play Protect** la blocca o dice che è sconosciuta: *Altri dettagli → Installa comunque* (non è sul Play Store, per questo Google non la conosce).
+1. Serve **Android 13 o superiore**. Installa `sidecar_launcher-0.6.2.apk` (consenti "installa app sconosciute"). Se **Play Protect** la blocca o dice che è sconosciuta: *Altri dettagli → Installa comunque* (non è sul Play Store, per questo Google non la conosce).
 2. Aprilo e concedi calendario, posizione e foto. Al primo avvio (e dopo gli aggiornamenti importanti) una breve guida mostra i gesti e ti fa scegliere widget, colori, barre e cosa fare in orizzontale; si può saltare e rivedere da *Impostazioni → Sistema*.
 3. **Accesso alle notifiche** (serve per player musicale, notifiche e indicazioni di Maps; la guida iniziale ha i pulsanti che aprono le pagine giuste, e si può anche saltare): *Impostazioni → App → Sidecar Launcher → menu ⋮ → Consenti impostazioni con restrizioni*, poi *Accesso alle notifiche → Sidecar Launcher*.
 4. Rendilo la home: *Impostazioni → App predefinite → App Home → Sidecar Launcher*.

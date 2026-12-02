@@ -142,7 +142,10 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
     WhileResumed(cfg.photoSource, cfg.pcHost, cfg.pcToken, pcPhotos == 0, periodMs = 10 * 60_000L) { if (cfg.photosFromPc) PcLink.syncPhotos(ctx) }
 
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val drawerSearching by DrawerUi.searching.collectAsState()
+    val drawerTyping by DrawerUi.searching.collectAsState()
+    val drawerFull by DrawerUi.full.collectAsState()
+    // Typing, or the full-size button: the widgets fold away and the drawer takes the whole screen.
+    val drawerSearching = drawerTyping || drawerFull
     val toggleNow = {
         if (shownTrack != null || (showEmpty && !hiddenByUser)) { hiddenByUser = visibleTrack != null; playerShown = false }
         else { hiddenByUser = false; playerShown = true }
@@ -247,22 +250,36 @@ fun LauncherScreen(nowPlaying: NowPlayingSource, onSettings: () -> Unit) {
             }
             // Optional double tap to sleep on the left area (the clock column).
             val sleepTap = if (cfg.doubleTapSleep) Modifier.onDoubleTapAnywhere { sleepOrExplain(ctx) } else Modifier
+            // With the search row under the list, the open drawer reaches down only to that row: fade the
+            // clock column out so its bottom (date, page dots) doesn't peek out under the drawer's edge.
+            val drawerOpen by DrawerUi.visible.collectAsState()
+            val sideAlpha by androidx.compose.animation.core.animateFloatAsState(if (drawerOpen && searchUnderList) 0f else 1f, label = "side-fade")
+            val sideFade = Modifier.graphicsLayer { alpha = sideAlpha }
             if (cfg.leftHanded) {
                 ListSide(Modifier.weight(0.56f).fillMaxHeight())
-                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight().then(sleepTap), withClock = columnClock, showSearch = !searchUnderList)
+                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight().then(sideFade).then(sleepTap), withClock = columnClock, showSearch = !searchUnderList)
             } else {
-                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight().then(sleepTap), withClock = columnClock, showSearch = !searchUnderList)
+                SideColumn(side, now, onSettings, Modifier.weight(0.44f).fillMaxHeight().then(sideFade).then(sleepTap), withClock = columnClock, showSearch = !searchUnderList)
                 ListSide(Modifier.weight(0.56f).fillMaxHeight())
             }
         }
             // While typing it also covers the bottom row, so the results sit right on the keyboard.
             val keepBottom = when {
                 drawerSearching -> 0.dp
-                searchUnderList && cfg.appListMode == "pinned" -> 108.dp // search row + the All apps button
-                cfg.searchBar || cfg.cameraButton || cfg.appListMode == "pinned" -> 54.dp
+                // Search row under the list: the drawer covers the whole list card (All apps button included,
+                // it closes from its own button then), only the search row stays below.
+                searchUnderList -> 54.dp
+                // Pinned + all apps: the drawer is as tall as the whole list card (it has its own close button).
+                cfg.appListMode == "pinned" -> 0.dp
+                cfg.searchBar || cfg.cameraButton -> 54.dp
                 else -> 0.dp
             }
-            PortraitDrawer(Modifier.fillMaxSize().padding(bottom = keepBottom), fromStart = cfg.leftHanded)
+            PortraitDrawer(Modifier.fillMaxSize().padding(bottom = keepBottom), fromStart = cfg.leftHanded,
+                // Pinned: the drawer covers the list card, so it draws its own Close right where "All apps" is.
+                closeBar = if (cfg.appListMode == "pinned") (if (fullList) 1f else 0.56f) else null, listOnRight = !cfg.leftHanded)
+            // The open drawer sits on the list card, which goes on below it beside the clock column: round the
+            // inner corner where the two meet (same colour), so they read as one shape instead of a 90° notch.
+            if (!fullList && !searchUnderList && keepBottom > 0.dp) DrawerJoin(keepBottom, listOnRight = !cfg.leftHanded, radius = 10.dp)
         }
     }
         AppDrawerLayer()
@@ -432,11 +449,19 @@ private fun ClockPage(now: LocalDateTime, onSettings: () -> Unit) {
         Text(now.format(HOUR_FMT), style = textStyle(100, p.onSurface, 800).copy(fontFamily = ClockFont), modifier = Modifier.cropVertical(22.dp, 20.dp))
         Text(now.format(MIN_FMT), style = textStyle(100, p.primary, 800).copy(fontFamily = ClockFont), modifier = Modifier.cropVertical(22.dp, 20.dp))
         Spacer(Modifier.height(22.dp))
-        Pill {
-            MIcon(Sym.CALENDAR, 18.dp, p.primary)
-            Text(now.format(SHORT_DATE).split(" ").joinToString(" ") { s -> s.replaceFirstChar { it.uppercase() } }.replace(".", ""),
-                style = textStyle(15, p.onSurface), maxLines = 1)
-        }
+        DatePill(now)
+    }
+}
+
+/** Date pill under the clocks; long press opens the calendar (the clock around it opens the Clock app). */
+@Composable
+internal fun DatePill(now: LocalDateTime) {
+    val p = LocalPalette.current
+    val ctx = LocalContext.current
+    Pill(Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { Intents.openFor(ctx, "agenda", Settings.state.value) }) }) {
+        MIcon(Sym.CALENDAR, 18.dp, p.primary)
+        Text(now.format(SHORT_DATE).split(" ").joinToString(" ") { s -> s.replaceFirstChar { it.uppercase() } }.replace(".", ""),
+            style = textStyle(15, p.onSurface), maxLines = 1)
     }
 }
 
@@ -465,11 +490,7 @@ private fun TopClock(now: LocalDateTime, weather: Weather?, align: String, compa
             Text(now.format(MIN_FMT), style = textStyle(size, p.primary, 800).copy(fontFamily = ClockFont), maxLines = 1, softWrap = false)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill {
-                MIcon(Sym.CALENDAR, 18.dp, p.primary)
-                Text(now.format(SHORT_DATE).split(" ").joinToString(" ") { s -> s.replaceFirstChar { it.uppercase() } }.replace(".", ""),
-                    style = textStyle(15, p.onSurface), maxLines = 1)
-            }
+            DatePill(now)
             weather?.let { w ->
                 val (icon, label) = WeatherRepo.describe(w.code, w.isDay)
                 Pill(Modifier.weight(1f, fill = false)) {
@@ -564,7 +585,7 @@ private fun PinnedPanel(modifier: Modifier) {
                 items(pinned, key = { it.key }) { AppRow(it, pinned = true) }
             }
         }
-        // Opens and closes the drawer; it stays visible under it (the drawer stops 54 dp above the bottom).
+        // Opens the drawer; the open drawer covers this card and shows its own Close in this same spot.
         val open by DrawerUi.visible.collectAsState()
         Box(Modifier.fillMaxWidth().height(54.dp).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
             Pill(Modifier.fillMaxSize().clickable { if (open) DrawerUi.close() else DrawerUi.open(false) }, background = p.surfaceContainerHigh) {
@@ -823,6 +844,37 @@ internal fun Modifier.onDoubleTapAnywhere(action: () -> Unit) = pointerInput(Uni
         val onButton = DoubleTapGuard.downAt == down.uptimeMillis
         if (u == null || moved || multi || onButton || u.uptimeMillis - down.uptimeMillis >= longPress) { lastUp = 0L; return@awaitEachGesture }
         if (second) { lastUp = 0L; action() } else { lastUp = u.uptimeMillis; lastPos = u.position }
+    }
+}
+
+/** Concave fillet between the open portrait drawer's bottom edge and the list card's inner edge (Row 0.44/0.56, 10 dp gap). */
+@Composable
+private fun DrawerJoin(keepBottom: androidx.compose.ui.unit.Dp, listOnRight: Boolean, radius: androidx.compose.ui.unit.Dp) {
+    val p = LocalPalette.current
+    val visible by DrawerUi.visible.collectAsState()
+    // Shows once the drawer has grown past the list card, leaves first when it shrinks back.
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f,
+        androidx.compose.animation.core.tween(if (visible) 180 else 120, delayMillis = if (visible) 220 else 0), label = "drawer-join")
+    if (alpha == 0f) return
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val gap = 10.dp.toPx()
+        val r = radius.toPx()
+        val yB = size.height - keepBottom.toPx()
+        val sideW = (size.width - gap) * 0.44f
+        val listW = (size.width - gap) * 0.56f
+        val x = if (listOnRight) sideW + gap else listW
+        val path = androidx.compose.ui.graphics.Path().apply {
+            // 1 px into the drawer and the card, so no hairline shows at the seams.
+            if (listOnRight) {
+                moveTo(x - r, yB - 1f); lineTo(x + 1f, yB - 1f); lineTo(x + 1f, yB + r)
+                arcTo(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset(x - r, yB + r), r), 0f, -90f, false)
+            } else {
+                moveTo(x + r, yB - 1f); lineTo(x - 1f, yB - 1f); lineTo(x - 1f, yB + r)
+                arcTo(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset(x + r, yB + r), r), 180f, 90f, false)
+            }
+            close()
+        }
+        drawPath(path, p.surfaceContainerLow, alpha = alpha)
     }
 }
 

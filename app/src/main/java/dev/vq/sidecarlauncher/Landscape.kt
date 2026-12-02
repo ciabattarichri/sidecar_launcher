@@ -47,6 +47,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.height
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
@@ -110,11 +112,7 @@ private fun LandscapeClock(now: LocalDateTime, weather: Weather?, showTime: Bool
             Text(now.format(MIN_FMT), style = textStyle(84, p.primary, 800).copy(fontFamily = ClockFont), maxLines = 1, softWrap = false)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Pill {
-                MIcon(Sym.CALENDAR, 18.dp, p.primary)
-                Text(now.format(SHORT_DATE).split(" ").joinToString(" ") { s -> s.replaceFirstChar { it.uppercase() } }.replace(".", ""),
-                    style = textStyle(15, p.onSurface), maxLines = 1)
-            }
+            DatePill(now)
             weather?.let { w ->
                 val (icon, label) = WeatherRepo.describe(w.code, w.isDay)
                 Pill {
@@ -242,9 +240,11 @@ object DrawerUi {
     val visible = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** Typing in the drawer (portrait folds the widgets away to make room above the keyboard). */
     val searching = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** Portrait: the drawer as big as when searching, without the keyboard and with the hidden apps too (round button beside "Search apps"). */
+    val full = kotlinx.coroutines.flow.MutableStateFlow(false)
     var startSearch = false
     fun open(search: Boolean) { startSearch = search; visible.value = true }
-    fun close() { visible.value = false; searching.value = false }
+    fun close() { visible.value = false; searching.value = false; full.value = false }
 }
 
 /** Landscape: drawn at the root of the home, sliding in over the widgets. */
@@ -262,7 +262,8 @@ fun AppDrawerLayer() {
  * already at the bottom).
  */
 @Composable
-fun PortraitDrawer(modifier: Modifier, fromStart: Boolean) {
+/** [closeBar]: share of the width the list card takes (1 = full), to put a Close pill where its "All apps" button is. */
+fun PortraitDrawer(modifier: Modifier, fromStart: Boolean, closeBar: Float? = null, listOnRight: Boolean = true) {
     val visible by DrawerUi.visible.collectAsState()
     androidx.activity.compose.BackHandler(enabled = visible) { DrawerUi.close() }
     AnimatedVisibility(
@@ -273,7 +274,7 @@ fun PortraitDrawer(modifier: Modifier, fromStart: Boolean) {
         exit = androidx.compose.animation.shrinkHorizontally(androidx.compose.animation.core.tween(360, easing = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)),
             shrinkTowards = if (fromStart) Alignment.Start else Alignment.End) + fadeOut(androidx.compose.animation.core.tween(300)),
     ) {
-        DrawerPanel(portrait = true, startSearch = DrawerUi.startSearch, onClose = { DrawerUi.close() }, Modifier.fillMaxSize())
+        DrawerPanel(portrait = true, startSearch = DrawerUi.startSearch, onClose = { DrawerUi.close() }, Modifier.fillMaxSize(), closeBar = closeBar, listOnRight = listOnRight)
     }
 }
 
@@ -294,7 +295,7 @@ private fun AppDrawer(visible: Boolean, startSearch: Boolean, onClose: () -> Uni
 
 /** The drawer itself: header (search), recents, A–Z grid + letter index, or search results. */
 @Composable
-private fun DrawerPanel(portrait: Boolean, startSearch: Boolean, onClose: () -> Unit, modifier: Modifier) {
+private fun DrawerPanel(portrait: Boolean, startSearch: Boolean, onClose: () -> Unit, modifier: Modifier, closeBar: Float? = null, listOnRight: Boolean = true) {
     val p = LocalPalette.current
     var query by remember { mutableStateOf(if (startSearch) "" else null) }
     LaunchedEffect(query != null) { DrawerUi.searching.value = query != null }
@@ -312,8 +313,19 @@ private fun DrawerPanel(portrait: Boolean, startSearch: Boolean, onClose: () -> 
     ) {
         DrawerHeader(query, { query = it }, onClose, extras = !portrait, portrait = portrait)
         val q = query
-        if (q == null) DrawerBrowse(Modifier.weight(1f), onClose)
+        if (q == null) DrawerBrowse(Modifier.weight(1f), onClose, withHidden = portrait && DrawerUi.full.collectAsState().value)
         else DrawerResults(q, onClose, if (portrait) Modifier.weight(1f) else null)
+        // Same place and size as the list card's "All apps" pill (card: Row 0.44/0.56 with a 10 dp gap, pill inset 8 dp;
+        // this panel is inset 8 dp too, so the offsets line up). Not while searching: the keyboard is up.
+        if (closeBar != null && q == null) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(42.dp)) {
+            val w = maxWidth + 16.dp
+            val other = if (closeBar >= 1f) 0.dp else (w - 10.dp) * (1f - closeBar) + 10.dp
+            Pill(Modifier.fillMaxSize().padding(start = if (listOnRight) other else 0.dp, end = if (listOnRight) 0.dp else other)
+                .clickable(onClick = onClose), background = p.surfaceContainerHigh) {
+                MIcon(Sym.CLOSE, 18.dp, p.primary)
+                Text(tr("Chiudi", "Close"), style = textStyle(14, p.onSurfaceVariant, 500), maxLines = 1)
+            }
+        }
     }
 }
 
@@ -343,7 +355,15 @@ private fun DrawerHeader(query: String?, onQuery: (String?) -> Unit, onClose: ()
         }
         if (extras && cfg.searchBar) HeaderButton(Sym.SEARCH, "Web") { Intents.search(ctx, cfg.searchApp) }
         if (extras && cfg.cameraButton) HeaderButton(Sym.CAMERA, null) { Intents.camera(ctx) }
-        // Portrait closes with the "All apps / Close" button under it.
+        // Portrait: a round button grows the drawer to full height without the keyboard (and back).
+        if (portrait && query == null) {
+            val full by DrawerUi.full.collectAsState()
+            Box(Modifier.size(40.dp).clip(CircleShape).background(p.surfaceContainerHigh).clickable { DrawerUi.full.value = !full },
+                contentAlignment = Alignment.Center) {
+                MIcon(if (full) Sym.CLOSE_FULLSCREEN else Sym.OPEN_IN_FULL, 20.dp, p.primary)
+            }
+        }
+        // Portrait closes with the Close pill at the bottom (where "All apps" is).
         if (!portrait) HeaderButton(Sym.CLOSE, null, onClose)
     }
 }
@@ -362,14 +382,15 @@ private fun HeaderButton(sym: Char, label: String?, onClick: () -> Unit) {
 
 /** Recents row + A–Z grid with a letter index on the side: no keyboard needed. */
 @Composable
-private fun DrawerBrowse(modifier: Modifier, onClose: () -> Unit) {
+/** [withHidden]: the full-size drawer (round button) also lists the hidden apps, dimmed. */
+private fun DrawerBrowse(modifier: Modifier, onClose: () -> Unit, withHidden: Boolean = false) {
     val p = LocalPalette.current
     val cfg by Settings.state.collectAsState()
     val raw by Apps.list.collectAsState()
     val recentKeys by Settings.recent.collectAsState()
-    val apps = remember(raw, cfg.renamed, cfg.hidden) {
+    val apps = remember(raw, cfg.renamed, cfg.hidden, withHidden) {
         val col = java.text.Collator.getInstance().apply { strength = java.text.Collator.PRIMARY }
-        raw.filter { it.key !in cfg.hidden }.sortedWith { a, b -> col.compare(cfg.labelOf(a), cfg.labelOf(b)) }
+        raw.filter { withHidden || it.key !in cfg.hidden }.sortedWith { a, b -> col.compare(cfg.labelOf(a), cfg.labelOf(b)) }
     }
     val byKey = remember(apps) { apps.associateBy { it.key } }
     val recents = recentKeys.mapNotNull { byKey[it] }.take(8)
@@ -383,7 +404,9 @@ private fun DrawerBrowse(modifier: Modifier, onClose: () -> Unit) {
         }
         LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.weight(1f).fillMaxWidth(), state = grid,
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            items(apps, key = { it.key }) { a -> AppTile(a, 48.dp, true, 12, onClose) }
+            items(apps, key = { it.key }) { a ->
+                Box(if (a.key in cfg.hidden) Modifier.graphicsLayer { alpha = 0.45f } else Modifier) { AppTile(a, 48.dp, true, 12, onClose) }
+            }
         }
     }
 }

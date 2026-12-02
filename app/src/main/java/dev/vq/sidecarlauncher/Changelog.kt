@@ -65,4 +65,10 @@ val CHANGELOG = listOf(
         "Meteo: frecce per vedere i prossimi giorni, fino a 5" to "Weather: arrows to see the next days, up to 5",
         "Drawer più pulito, senza la barra delle lettere; login Alexa corretto" to "Cleaner drawer without the letter bar; Alexa sign-in fixed",
     )),
+    Release("0.6.2", "2026-12-02", null, listOf(
+        "Drawer: alto quanto tutta la lista, con «Chiudi» al posto di «Tutte le app»; tasto tondo per aprirlo a tutto schermo senza tastiera, con anche le app nascoste" to "Drawer: as tall as the whole list, with «Close» where «All apps» is; a round button opens it full screen without the keyboard, hidden apps included",
+        "Tieni premuta la data sotto l'orologio per aprire il calendario" to "Long press the date under the clock to open the calendar",
+        "Casa: toccando un dispositivo lo stato non salta più avanti e indietro (si ricontrolla dopo 5 secondi)" to "Home: tapping a device no longer flips its state back and forth (checked again after 5 seconds)",
+        "Alexa: luci, prese e interruttori si accendono e spengono; se Amazon rifiuta il comando lo dice" to "Alexa: lights, plugs and switches turn on and off; if Amazon refuses the command it says so",
+    )),
 )

@@ -109,7 +109,8 @@ object Alexa {
         return r.second
     }
 
-    private val QUERY = """query { endpoints { items { endpointId friendlyName legacyAppliance { applianceId applianceTypes friendlyName actions } } } }"""
+    private val QUERY_BASIC = """query { endpoints { items { endpointId friendlyName legacyAppliance { applianceId applianceTypes friendlyName actions } } } }"""
+    private val QUERY = """query { endpoints { items { endpointId friendlyName legacyAppliance { applianceId entityId applianceTypes friendlyName actions capabilities } } } }"""
 
     suspend fun refresh() = withContext(Dispatchers.IO) {
         if (jar.isEmpty()) { status.value = tr("Non collegata", "Not connected"); return@withContext }
@@ -117,8 +118,10 @@ object Alexa {
             status.value = tr("Verifica in corso…", "Checking…")
             try {
                 ensureCsrf()
-                val list = JSONObject(checked(http("POST", "/nexus/v1/graphql", JSONObject().put("query", QUERY).toString()), "devices"))
-                    .optJSONObject("data")?.optJSONObject("endpoints")?.optJSONArray("items") ?: JSONArray()
+                fun query(q: String) = JSONObject(checked(http("POST", "/nexus/v1/graphql", JSONObject().put("query", q).toString()), "devices"))
+                    .optJSONObject("data")?.optJSONObject("endpoints")?.optJSONArray("items")
+                // If Amazon rejects the extra fields (entityId, capabilities), the basic query still lists the devices.
+                val list = query(QUERY) ?: query(QUERY_BASIC) ?: JSONArray()
                 val devices = (0 until list.length()).mapNotNull { i ->
                     val e = list.getJSONObject(i)
                     val a = e.optJSONObject("legacyAppliance") ?: return@mapNotNull null
@@ -129,7 +132,12 @@ object Alexa {
                     HomeDevice(
                         id = a.getString("applianceId"), name = e.optString("friendlyName").ifBlank { a.optString("friendlyName") }, room = null,
                         type = when { "LIGHT" in types -> "LIGHT"; "SMARTPLUG" in types -> "OUTLET"; else -> types.firstOrNull() ?: "SWITCH" },
-                        agentId = "", partnerId = "", canOnOff = "turnOn" in actions, isThermostat = "THERMOSTAT" in types,
+                        // agentId holds the entityId: control goes by entity (like alexa_media_player), state by appliance.
+                        // "actions" is often empty nowadays: on/off whenever it has a PowerController or is a light/plug/switch.
+                        agentId = a.optString("entityId"), partnerId = "",
+                        canOnOff = "turnOn" in actions || "PowerController" in a.optJSONArray("capabilities")?.toString().orEmpty() ||
+                            types.any { it in setOf("LIGHT", "SMARTPLUG", "SWITCH", "FAN") },
+                        isThermostat = "THERMOSTAT" in types,
                     )
                 }.sortedBy { it.name.lowercase() }
                 val states = states(devices.map { it.id })
@@ -176,12 +184,27 @@ object Alexa {
 
     suspend fun toggle(d: HomeDevice) = withContext(Dispatchers.IO) {
         val target = d.state?.on != true
-        ui.value = ui.value.copy(devices = ui.value.devices.map { if (it.id == d.id) it.copy(state = it.state?.copy(on = target)) else it })
+        ui.value = ui.value.copy(devices = ui.value.devices.map {
+            if (it.id == d.id) it.copy(state = (it.state ?: DevState(true, null, null, null, null, null)).copy(on = target)) else it
+        })
         try {
             ensureCsrf()
-            val body = JSONObject().put("controlRequests", JSONArray().put(JSONObject().put("entityId", d.id).put("entityType", "APPLIANCE")
-                .put("parameters", JSONObject().put("action", if (target) "turnOn" else "turnOff"))))
-            checked(http("PUT", "/api/phoenix/state", body.toString()), "control")
+            val action = if (target) "turnOn" else "turnOff"
+            // By entity first (what the Alexa web app does today), then by appliance id; the reply lists errors per device.
+            val tries = listOfNotNull(d.agentId.takeIf { it.isNotBlank() }?.let { it to "ENTITY" }, d.id to "APPLIANCE")
+            var err: String? = null
+            for ((id, kind) in tries) {
+                val body = JSONObject().put("controlRequests", JSONArray().put(JSONObject().put("entityId", id).put("entityType", kind)
+                    .put("parameters", JSONObject().put("action", action))))
+                val res = runCatching { JSONObject(checked(http("PUT", "/api/phoenix/state", body.toString()), "control")) }
+                val r = res.getOrElse { err = it.message; continue }
+                val errors = r.optJSONArray("errors")
+                val ok = (r.optJSONArray("controlResponses")?.length() ?: 0) > 0 && (errors == null || errors.length() == 0)
+                android.util.Log.i("SidecarAlexa", "control $kind $action: ${r.toString().take(300)}")
+                if (ok) { err = null; break }
+                err = errors?.optJSONObject(0)?.let { e -> e.optString("message").ifBlank { e.optString("code") } } ?: tr("nessuna risposta", "no reply")
+            }
+            err?.let { ui.value = ui.value.copy(error = "Alexa: $it") }
         } catch (e: Exception) {
             ui.value = ui.value.copy(error = e.message)
         }
