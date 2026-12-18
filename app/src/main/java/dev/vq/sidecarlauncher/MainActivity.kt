@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
             SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         Settings.init(this)
+        Diagnostics.install(this)
         Apps.init(this)
         GoogleHome.init(this)
         Alexa.init(this)
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
                             LauncherScreen(nowPlaying, onSettings = { settingsOpen.value = true })
                         }
                         PairingPrompt()
+                        if (!settingsOpen.value) CrashPrompt()
                         if (!settingsOpen.value) Onboarding()
                         if (settingsOpen.value) {
                             SettingsScreen(
@@ -191,6 +193,7 @@ class MainActivity : ComponentActivity() {
         applyNavBar()
         nowPlaying.start()
         refreshPalette() // the wallpaper may have changed
+        Apps.reload() // e.g. first unlock after boot: the full app list becomes visible only then
     }
 
     override fun onPause() {

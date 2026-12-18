@@ -71,4 +71,10 @@ val CHANGELOG = listOf(
         "Casa: toccando un dispositivo lo stato non salta più avanti e indietro (si ricontrolla dopo 5 secondi)" to "Home: tapping a device no longer flips its state back and forth (checked again after 5 seconds)",
         "Alexa: luci, prese e interruttori si accendono e spengono; se Amazon rifiuta il comando lo dice" to "Alexa: lights, plugs and switches turn on and off; if Amazon refuses the command it says so",
     )),
+    Release("0.6.3", "2026-12-18", null, listOf(
+        "Ricerca in verticale: opzione per i risultati in ordine alfabetico dall'alto, come la lista completa (Impostazioni → App → Comportamento)" to "Portrait search: option for A–Z results from the top, like the full list (Settings → Apps → Behaviour)",
+        "Dopo il riavvio del telefono la lista non resta più con le sole app di sistema" to "After a phone restart the list no longer stays stuck with the system apps only",
+        "Toccare «Cerca app» non può più chiudere il launcher" to "Tapping «Search apps» can no longer close the launcher",
+        "Log degli errori: se il launcher si chiude due volte in un giorno ti propone di condividere il log (puoi silenziarlo fino al prossimo aggiornamento); sempre disponibile in Informazioni" to "Error log: if the launcher closes twice in a day it offers to share the log (can be muted until the next update); always available in About",
+    )),
 )

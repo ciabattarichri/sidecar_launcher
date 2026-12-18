@@ -290,6 +290,11 @@ fun SettingsScreen(onClose: () -> Unit, requestPhotos: () -> Unit, initialPage: 
                     if (cfg.appLongPress == "menu") 1 else 0) { i -> Settings.update { it.copy(appLongPress = if (i == 1) "menu" else "info") } }
             }
             item {
+                Choice(tr("Ricerca: ordine dei risultati (in verticale)", "Search: results order (portrait)"),
+                    listOf(tr("Dal basso, vicino alla tastiera", "From the bottom, near the keyboard"), tr("A–Z dall'alto, come la lista", "A–Z from the top, like the list")),
+                    if (cfg.searchTopDown) 1 else 0) { i -> Settings.update { it.copy(searchTopDown = i == 1) } }
+            }
+            item {
                 Choice(tr("Ricerca: se resta una sola app, aprila subito", "Search: open the app when only one is left"), listOf("Off", "On"),
                     if (cfg.autoOpenSingle) 1 else 0) { i -> Settings.update { it.copy(autoOpenSingle = i == 1) } }
             }
@@ -458,6 +463,12 @@ fun SettingsScreen(onClose: () -> Unit, requestPhotos: () -> Unit, initialPage: 
                         Text(tr("Codice sorgente su GitHub", "Source code on GitHub"), style = textStyle(14, p.onPrimary, 700))
                     }
                 }
+            }
+            item { RowAction(tr("Log errori e chiusure", "Error and exit log"), tr("Condividi", "Share")) { Diagnostics.share(ctx) } }
+            item {
+                var cleared by remember { mutableStateOf(false) }
+                RowAction(if (cleared) tr("Errori salvati cancellati", "Saved errors cleared") else tr("Cancella gli errori salvati", "Clear saved errors"),
+                    tr("Cancella", "Clear")) { Diagnostics.clear(); cleared = true }
             }
             section(tr("Grazie ai beta tester", "Thanks to the beta testers"))
             item {

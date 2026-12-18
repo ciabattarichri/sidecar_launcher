@@ -347,7 +347,7 @@ private fun DrawerHeader(query: String?, onQuery: (String?) -> Unit, onClose: ()
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { DrawerState.submit?.invoke() }),
                     modifier = Modifier.weight(1f).focusRequester(focus),
                 )
-                LaunchedEffect(Unit) { focus.requestFocus() }
+                LaunchedEffect(Unit) { safeFocus(focus) }
                 Box(Modifier.size(24.dp).clip(CircleShape).clickable { onQuery(null) }, contentAlignment = Alignment.Center) {
                     MIcon(Sym.CLOSE, 16.dp, p.onSurfaceVariant)
                 }
@@ -412,14 +412,21 @@ private fun DrawerBrowse(modifier: Modifier, onClose: () -> Unit, withHidden: Bo
 }
 
 /** Search results as one row of big icons right under the field, so they stay above the keyboard. */
-/** [grid] (portrait): results fill the space as a grid growing up from the keyboard, best match nearest to it. */
+/** [grid] (portrait): results fill the space as a grid growing up from the keyboard, best match nearest to it;
+ *  with `searchTopDown` A–Z from the top instead, like the full list. */
 @Composable
 private fun DrawerResults(query: String, onClose: () -> Unit, grid: Modifier? = null) {
     val p = LocalPalette.current
     val cfg by Settings.state.collectAsState()
     val raw by Apps.list.collectAsState()
     val q = query.trim()
-    val matches = remember(raw, q, cfg.renamed) { searchApps(raw, q, cfg) }
+    val matches = remember(raw, q, cfg.renamed, cfg.searchTopDown, grid != null) {
+        val m = searchApps(raw, q, cfg)
+        if (cfg.searchTopDown && grid != null) {
+            val col = java.text.Collator.getInstance().apply { strength = java.text.Collator.PRIMARY }
+            m.sortedWith { a, b -> col.compare(cfg.labelOf(a), cfg.labelOf(b)) }
+        } else m
+    }
     DisposableEffect(matches) {
         DrawerState.submit = { matches.firstOrNull()?.let { Apps.launch(it); onClose() } }
         onDispose { DrawerState.submit = null }
@@ -429,7 +436,8 @@ private fun DrawerResults(query: String, onClose: () -> Unit, grid: Modifier? = 
         if (single != null) { kotlinx.coroutines.delay(cfg.autoOpenDelayMs.toLong()); Apps.launch(single); onClose() }
     }
     if (matches.isEmpty()) Text(tr("Nessuna app", "No apps"), style = textStyle(15, p.onSurfaceVariant, 500), modifier = Modifier.padding(start = 8.dp))
-    else if (grid != null) LazyVerticalGrid(GridCells.Adaptive(84.dp), grid.fillMaxWidth(), reverseLayout = true) {
+    else if (grid != null) LazyVerticalGrid(GridCells.Adaptive(84.dp), grid.fillMaxWidth(), reverseLayout = !cfg.searchTopDown,
+        verticalArrangement = if (cfg.searchTopDown) Arrangement.spacedBy(2.dp) else Arrangement.Top) {
         items(matches, key = { "g" + it.key }) { a -> AppTile(a, 48.dp, true, 12, onClose) }
     }
     else LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -73,6 +73,8 @@ data class LauncherConfig(
     val appListMode: String = "list",
     /** Search apps: open the app straight away when only one is left. */
     val autoOpenSingle: Boolean = false,
+    /** Portrait search results: false = from the keyboard up (best match nearest to it), true = A–Z from the top like the full list. */
+    val searchTopDown: Boolean = false,
     /** Pause before that auto-open, 0–1000 ms (so it doesn't fire mid-word). */
     val autoOpenDelayMs: Int = 350,
     /** Custom app names, by app key. */
@@ -198,7 +200,7 @@ object Settings {
         .put("city", c.city).put("billableUrl", c.billableUrl).put("billableToken", c.billableToken)
         .put("photoAlbum", c.photoAlbum).put("slideshowSeconds", c.slideshowSeconds)
         .put("photoSource", c.photoSource).put("iconSize", c.iconSize).put("showLabels", c.showLabels).put("themedIcons", c.themedIcons)
-        .put("showIcons", c.showIcons).put("labelSize", c.labelSize).put("appListMode", c.appListMode).put("autoOpenSingle", c.autoOpenSingle).put("autoOpenDelayMs", c.autoOpenDelayMs)
+        .put("showIcons", c.showIcons).put("labelSize", c.labelSize).put("appListMode", c.appListMode).put("autoOpenSingle", c.autoOpenSingle).put("searchTopDown", c.searchTopDown).put("autoOpenDelayMs", c.autoOpenDelayMs)
         .put("renamed", JSONObject(c.renamed as Map<*, *>)).put("appLongPress", c.appLongPress)
         .put("searchBar", c.searchBar).put("searchApp", c.searchApp).put("cameraButton", c.cameraButton)
         .put("agendaView", c.agendaView).put("homeProvider", c.homeProvider).put("haUrl", c.haUrl).put("haToken", c.haToken)
@@ -253,6 +255,7 @@ object Settings {
             labelSize = j.optString("labelSize", d.labelSize),
             appListMode = j.optString("appListMode", d.appListMode),
             autoOpenSingle = j.optBoolean("autoOpenSingle", d.autoOpenSingle),
+            searchTopDown = j.optBoolean("searchTopDown", d.searchTopDown),
             autoOpenDelayMs = j.optInt("autoOpenDelayMs", d.autoOpenDelayMs).coerceIn(0, 1000),
             renamed = j.optJSONObject("renamed")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } } ?: d.renamed,
             appLongPress = j.optString("appLongPress", d.appLongPress),

@@ -11,8 +11,8 @@ android {
         applicationId = "dev.vq.sidecarlauncher"
         minSdk = 33
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.6.2"
+        versionCode = 11
+        versionName = "0.6.3"
     }
     buildTypes {
         release {
@@ -22,6 +22,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // Same key as debug so it installs over the existing app (personal sideload).
             signingConfig = signingConfigs.getByName("debug")
+            // Names and line numbers kept: the crash log users share stays readable.
+            proguardFiles("proguard-rules.pro")
         }
     }
     buildFeatures { compose = true }

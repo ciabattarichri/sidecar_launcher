@@ -54,14 +54,26 @@ object Apps {
             override fun onPackagesAvailable(p: Array<out String>, u: UserHandle, r: Boolean) = reload()
             override fun onPackagesUnavailable(p: Array<out String>, u: UserHandle, r: Boolean) = reload()
         })
+        // Started right after boot, before the first unlock, Android lists only the preinstalled (direct boot) apps,
+        // and no package callback fires when the rest appear: reload on unlock (and on every return home, see
+        // MainActivity.onResume) so the list can't stay stuck with the system apps only.
+        app.registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) = reload()
+        }, android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_USER_UNLOCKED)
+            addAction(android.content.Intent.ACTION_MANAGED_PROFILE_UNLOCKED)
+            addAction(android.content.Intent.ACTION_MANAGED_PROFILE_AVAILABLE)
+        }, Context.RECEIVER_EXPORTED)
         reload()
     }
 
     private fun keyOf(i: LauncherActivityInfo) = "${i.componentName.flattenToShortString()}#${i.user.hashCode()}"
 
     fun reload() {
+        if (!::la.isInitialized) return
         val collator = Collator.getInstance(Locale.getDefault()).apply { strength = Collator.PRIMARY }
-        list.value = la.profiles.flatMap { u -> la.getActivityList(null, u) }
+        // Same list as before = same value: the StateFlow doesn't emit, nothing recomposes.
+        list.value = la.profiles.flatMap { u -> runCatching { la.getActivityList(null, u) }.getOrDefault(emptyList()) }
             .filter { it.componentName.packageName != app.packageName }
             .map { AppEntry(keyOf(it), it.label.toString(), it.componentName, it.user) }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }

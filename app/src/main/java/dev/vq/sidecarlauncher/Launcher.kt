@@ -651,7 +651,7 @@ private fun AppSearch(query: String?, onQuery: (String?) -> Unit, onSubmit: () -
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { onSubmit() }),
                 modifier = Modifier.weight(1f).focusRequester(focus),
             )
-            LaunchedEffect(Unit) { focus.requestFocus() }
+            LaunchedEffect(Unit) { safeFocus(focus) }
             Box(Modifier.size(24.dp).clip(CircleShape).clickable { onQuery(null) }, contentAlignment = Alignment.Center) {
                 MIcon(Sym.CLOSE, 16.dp, p.onSurfaceVariant)
             }
@@ -802,7 +802,7 @@ private fun RenameDialog() {
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { Settings.rename(app.key, text.takeIf { it.trim() != app.label }); close() }),
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surfaceContainerHighest).padding(horizontal = 14.dp, vertical = 12.dp).focusRequester(focus),
             )
-            LaunchedEffect(Unit) { focus.requestFocus() }
+            LaunchedEffect(Unit) { safeFocus(focus) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 if (app.key in cfg.renamed) Pill(Modifier.clickable { Settings.rename(app.key, null); close() }, background = p.surfaceContainerHighest) {
                     Text(tr("Originale", "Original"), style = textStyle(15, p.onSurface, 600))
@@ -1198,4 +1198,14 @@ internal fun FrameOverlay(now: LocalDateTime, weather: Weather?, track: NowPlayi
             }
         }
     }
+}
+
+/**
+ * Focus a text field that has just appeared. Waits one frame so its focus node is attached, and never throws:
+ * `requestFocus()` on a requester that isn't attached yet throws ("FocusRequester is not initialized"), which
+ * would crash the launcher if the field appears during a layout change (drawer opening, rotation).
+ */
+suspend fun safeFocus(focus: androidx.compose.ui.focus.FocusRequester) {
+    androidx.compose.runtime.withFrameNanos { }
+    runCatching { focus.requestFocus() }
 }
