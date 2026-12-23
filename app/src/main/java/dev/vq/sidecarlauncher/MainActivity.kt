@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
         )
         Settings.init(this)
         Diagnostics.install(this)
+        Updates.init(this)
         Apps.init(this)
         GoogleHome.init(this)
         Alexa.init(this)
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
                             LauncherScreen(nowPlaying, onSettings = { settingsOpen.value = true })
                         }
                         PairingPrompt()
+                        if (!settingsOpen.value) UpdateCard()
                         if (!settingsOpen.value) CrashPrompt()
                         if (!settingsOpen.value) Onboarding()
                         if (settingsOpen.value) {
@@ -193,7 +195,8 @@ class MainActivity : ComponentActivity() {
         applyNavBar()
         nowPlaying.start()
         refreshPalette() // the wallpaper may have changed
-        Apps.reload() // e.g. first unlock after boot: the full app list becomes visible only then
+        Updates.maybeCheck() // at most once a day, in the background
+        Apps.reloadIfLoadedLocked() // list read before the first unlock after boot: read it again (otherwise nothing)
     }
 
     override fun onPause() {

@@ -48,17 +48,17 @@ object Apps {
         app = context.applicationContext
         la = app.getSystemService(LauncherApps::class.java)
         la.registerCallback(object : LauncherApps.Callback() {
-            override fun onPackageRemoved(p: String, u: UserHandle) = reload()
-            override fun onPackageAdded(p: String, u: UserHandle) = reload()
-            override fun onPackageChanged(p: String, u: UserHandle) = reload()
-            override fun onPackagesAvailable(p: Array<out String>, u: UserHandle, r: Boolean) = reload()
-            override fun onPackagesUnavailable(p: Array<out String>, u: UserHandle, r: Boolean) = reload()
+            override fun onPackageRemoved(p: String, u: UserHandle) = reloadAsync()
+            override fun onPackageAdded(p: String, u: UserHandle) = reloadAsync()
+            override fun onPackageChanged(p: String, u: UserHandle) = reloadAsync()
+            override fun onPackagesAvailable(p: Array<out String>, u: UserHandle, r: Boolean) = reloadAsync()
+            override fun onPackagesUnavailable(p: Array<out String>, u: UserHandle, r: Boolean) = reloadAsync()
         })
         // Started right after boot, before the first unlock, Android lists only the preinstalled (direct boot) apps,
-        // and no package callback fires when the rest appear: reload on unlock (and on every return home, see
-        // MainActivity.onResume) so the list can't stay stuck with the system apps only.
+        // and no package callback fires when the rest appear: reload on unlock (and, if that broadcast was missed,
+        // on the next return home, see MainActivity.onResume) so the list can't stay stuck with the system apps only.
         app.registerReceiver(object : android.content.BroadcastReceiver() {
-            override fun onReceive(c: Context, i: android.content.Intent) = reload()
+            override fun onReceive(c: Context, i: android.content.Intent) = reloadAsync()
         }, android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_USER_UNLOCKED)
             addAction(android.content.Intent.ACTION_MANAGED_PROFILE_UNLOCKED)
@@ -69,8 +69,27 @@ object Apps {
 
     private fun keyOf(i: LauncherActivityInfo) = "${i.componentName.flattenToShortString()}#${i.user.hashCode()}"
 
+    private val loader = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val pending = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The list was read before the first unlock after boot (system apps only): read it again once unlocked. */
+    @Volatile private var loadedLocked = false
+
+    /** Off the main thread and coalesced. Reloads happen only when something changed: an app installed, removed or
+     *  updated (LauncherApps callbacks), the first unlock after boot, or a list read while still locked. */
+    fun reloadAsync() {
+        if (!::la.isInitialized || !pending.compareAndSet(false, true)) return
+        loader.execute { pending.set(false); runCatching { reload() } }
+    }
+
+    /** On return home: nothing to do unless the list was read while locked (a flag check, no package manager call). */
+    fun reloadIfLoadedLocked() {
+        if (loadedLocked && app.getSystemService(android.os.UserManager::class.java).isUserUnlocked) reloadAsync()
+    }
+
     fun reload() {
         if (!::la.isInitialized) return
+        loadedLocked = !app.getSystemService(android.os.UserManager::class.java).isUserUnlocked
         val collator = Collator.getInstance(Locale.getDefault()).apply { strength = Collator.PRIMARY }
         // Same list as before = same value: the StateFlow doesn't emit, nothing recomposes.
         list.value = la.profiles.flatMap { u -> runCatching { la.getActivityList(null, u) }.getOrDefault(emptyList()) }

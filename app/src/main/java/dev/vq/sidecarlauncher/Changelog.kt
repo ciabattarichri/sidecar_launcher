@@ -77,4 +77,8 @@ val CHANGELOG = listOf(
         "Toccare «Cerca app» non può più chiudere il launcher" to "Tapping «Search apps» can no longer close the launcher",
         "Log degli errori: se il launcher si chiude due volte in un giorno ti propone di condividere il log (puoi silenziarlo fino al prossimo aggiornamento); sempre disponibile in Informazioni" to "Error log: if the launcher closes twice in a day it offers to share the log (can be muted until the next update); always available in About",
     )),
+    Release("0.6.4", "2026-12-23", null, listOf(
+        "Tornare alla home è di nuovo immediato: la lista delle app si ricarica in background e solo quando serve (app installate, rimosse o aggiornate, primo sblocco dopo il riavvio)" to "Going back home is instant again: the app list reloads in the background and only when needed (apps installed, removed or updated, first unlock after a restart)",
+        "Avviso di aggiornamento: quando esce una nuova versione compare un riquadro sulla home con «Scarica» (controllo al massimo una volta al giorno, si può spegnere in Informazioni)" to "Update notice: when a new version is out a card on the home offers «Download» (checked at most once a day, can be turned off in About)",
+    )),
 )

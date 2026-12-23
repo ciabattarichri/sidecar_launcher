@@ -464,6 +464,15 @@ fun SettingsScreen(onClose: () -> Unit, requestPhotos: () -> Unit, initialPage: 
                     }
                 }
             }
+            item {
+                val u by Updates.available.collectAsState()
+                u?.let { RowAction(tr("Disponibile la versione ${it.version}", "Version ${it.version} available"), tr("Scarica", "Download"), highlighted = true) { Updates.open(ctx) } }
+                    ?: Spacer(Modifier.height(0.dp))
+            }
+            item {
+                Choice(tr("Controlla se ci sono aggiornamenti (una volta al giorno)", "Check for updates (once a day)"), listOf("Off", "On"),
+                    if (cfg.checkUpdates) 1 else 0) { i -> Settings.update { it.copy(checkUpdates = i == 1) } }
+            }
             item { RowAction(tr("Log errori e chiusure", "Error and exit log"), tr("Condividi", "Share")) { Diagnostics.share(ctx) } }
             item {
                 var cleared by remember { mutableStateOf(false) }
