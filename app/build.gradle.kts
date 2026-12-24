@@ -11,8 +11,8 @@ android {
         applicationId = "dev.vq.sidecarlauncher"
         minSdk = 33
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.6.4"
+        versionCode = 13
+        versionName = "0.6.5"
     }
     buildTypes {
         release {

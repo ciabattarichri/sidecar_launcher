@@ -81,4 +81,8 @@ val CHANGELOG = listOf(
         "Tornare alla home è di nuovo immediato: la lista delle app si ricarica in background e solo quando serve (app installate, rimosse o aggiornate, primo sblocco dopo il riavvio)" to "Going back home is instant again: the app list reloads in the background and only when needed (apps installed, removed or updated, first unlock after a restart)",
         "Avviso di aggiornamento: quando esce una nuova versione compare un riquadro sulla home con «Scarica» (controllo al massimo una volta al giorno, si può spegnere in Informazioni)" to "Update notice: when a new version is out a card on the home offers «Download» (checked at most once a day, can be turned off in About)",
     )),
+    Release("0.6.5", "2026-12-24", null, listOf(
+        "Widget Android: corretto un crash con più widget nella scheda quando la home cambia disposizione (tastiera, rotazione, drawer)" to "App widgets: fixed a crash with several widgets in the tab when the home changes layout (keyboard, rotation, drawer)",
+        "Informazioni: «Controlla ora» per cercare subito un aggiornamento" to "About: «Check now» to look for an update right away",
+    )),
 )

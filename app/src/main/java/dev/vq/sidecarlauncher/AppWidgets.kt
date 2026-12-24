@@ -78,7 +78,7 @@ object AppWidgets {
 
     /** Taller / shorter, in steps, between a compact minimum and the whole tab. */
     fun resize(id: Int, currentDp: Int, delta: Int, maxDp: Int) = Settings.update { c ->
-        c.copy(appWidgetHeights = c.appWidgetHeights + (id to (currentDp + delta).coerceIn(72, maxDp)))
+        c.copy(appWidgetHeights = c.appWidgetHeights + (id to (currentDp + delta).coerceIn(72, maxOf(72, maxDp))))
     }
 
     fun move(id: Int, delta: Int) = Settings.update { c ->
@@ -137,7 +137,9 @@ fun AppWidgetsPage(modifier: Modifier) {
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val one = ids.size == 1
-            val h = maxHeight
+            // Never below the 72 dp minimum: while the home relayouts (keyboard, rotation, drawer) the tab can be
+            // momentarily 0 dp tall, and coerceIn(72.dp, 0.dp) crashed the launcher (0.6.4).
+            val h = maxHeight.coerceAtLeast(72.dp)
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), userScrollEnabled = !one) {
                 items(ids, key = { it }) { id ->
                     val info = remember(id) { AppWidgets.manager.getAppWidgetInfo(id) }

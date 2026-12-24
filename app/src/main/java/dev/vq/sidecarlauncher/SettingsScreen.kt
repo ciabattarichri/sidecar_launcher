@@ -466,8 +466,15 @@ fun SettingsScreen(onClose: () -> Unit, requestPhotos: () -> Unit, initialPage: 
             }
             item {
                 val u by Updates.available.collectAsState()
-                u?.let { RowAction(tr("Disponibile la versione ${it.version}", "Version ${it.version} available"), tr("Scarica", "Download"), highlighted = true) { Updates.open(ctx) } }
-                    ?: Spacer(Modifier.height(0.dp))
+                val m by Updates.manual.collectAsState()
+                val up = u
+                if (up != null) RowAction(tr("Disponibile la versione ${up.version}", "Version ${up.version} available"), tr("Scarica", "Download"), highlighted = true) { Updates.open(ctx) }
+                else RowAction(when (m) {
+                    "checking" -> tr("Controllo in corso…", "Checking…")
+                    "latest" -> tr("Hai già l'ultima versione", "You have the latest version")
+                    "error" -> tr("GitHub non risponde: riprova più tardi", "GitHub doesn't answer: try again later")
+                    else -> tr("Aggiornamenti", "Updates")
+                }, tr("Controlla ora", "Check now")) { if (m != "checking") Updates.checkNow() }
             }
             item {
                 Choice(tr("Controlla se ci sono aggiornamenti (una volta al giorno)", "Check for updates (once a day)"), listOf("Off", "On"),

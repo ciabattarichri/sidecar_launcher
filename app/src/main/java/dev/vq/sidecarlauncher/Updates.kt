@@ -44,25 +44,42 @@ object Updates {
         publish() // what the last check found, without asking again
     }
 
+    /** Manual check (Settings → About): "checking" / "latest" / "new" / "error"; null = not asked yet. */
+    val manual = MutableStateFlow<String?>(null)
+
     /** On return home: asks GitHub only if enabled, online and the last check is a day old. */
     fun maybeCheck() {
-        if (!::app.isInitialized || running || !Settings.state.value.checkUpdates) return
+        if (!::app.isInitialized || !Settings.state.value.checkUpdates) return
         if (System.currentTimeMillis() - prefs.getLong("checked", 0L) < EVERY_MS) return
         val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
         if (cm?.activeNetwork == null) return
+        start(manualCheck = false)
+    }
+
+    /** "Check now": right away, whatever the setting and the last check. */
+    fun checkNow() {
+        if (!::app.isInitialized) return
+        manual.value = "checking"
+        start(manualCheck = true)
+    }
+
+    private fun start(manualCheck: Boolean) {
+        if (running) return
         running = true
         Thread({
-            try { fetch() } catch (_: Exception) { } finally { running = false }
+            val ok = try { fetch() } catch (_: Exception) { false } finally { running = false }
+            if (manualCheck) manual.value = if (!ok) "error" else if (available.value != null) "new" else "latest"
         }, "update-check").apply { isDaemon = true; start() }
     }
 
-    private fun fetch() {
+    /** true when GitHub answered. */
+    private fun fetch(): Boolean {
         val c = URL(API).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 8_000; c.readTimeout = 8_000
             c.setRequestProperty("Accept", "application/vnd.github+json")
             c.setRequestProperty("User-Agent", "SidecarLauncher")
-            if (c.responseCode != 200) return
+            if (c.responseCode != 200) return false
             val j = JSONObject(c.inputStream.bufferedReader().readText())
             val tag = j.optString("tag_name").removePrefix("v")
             // The APK itself when attached (the browser downloads it, one tap to install), else the release page.
@@ -72,6 +89,7 @@ object Updates {
             prefs.edit().putLong("checked", System.currentTimeMillis())
                 .putString("latest", tag).putString("url", apk ?: j.optString("html_url")).apply()
             publish()
+            return true
         } finally { c.disconnect() }
     }
 
